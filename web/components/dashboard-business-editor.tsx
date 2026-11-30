@@ -28,6 +28,7 @@ import {
 } from "@/app/dashboard/actions";
 import { BusinessKeywordInput } from "@/components/business-keyword-input";
 import { BusinessLogo } from "@/components/business-logo";
+import { BusinessReferralKit } from "@/components/business-referral-kit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -69,6 +70,7 @@ type DashboardBusinessEditorProps = {
   contentItems: BusinessContentRow[];
   locale: Locale;
   publishedBusiness?: PublishedBusiness;
+  verifiedBusiness?: PublishedBusiness;
   registration: Registration;
 };
 
@@ -244,6 +246,7 @@ export function DashboardBusinessEditor({
   contentItems,
   locale,
   publishedBusiness,
+  verifiedBusiness,
   registration,
 }: DashboardBusinessEditorProps) {
   const labels = text[locale];
@@ -276,7 +279,6 @@ export function DashboardBusinessEditor({
   const productItems = contentItems.filter(
     (item) => item.content_type === "product",
   );
-
   useEffect(() => {
     if (state.ok) {
       router.refresh();
@@ -363,6 +365,17 @@ export function DashboardBusinessEditor({
           </div>
 
           <aside className="grid content-start gap-3 rounded-lg border bg-background/70 p-4">
+            {verifiedBusiness ? (
+              <BusinessReferralKit
+                business={{
+                  city: verifiedBusiness.city,
+                  id: verifiedBusiness.id,
+                  name: verifiedBusiness.name,
+                  slug: verifiedBusiness.slug,
+                }}
+                locale={locale}
+              />
+            ) : null}
             {needsKeywordCompletion ? (
               <div className="rounded-md border border-primary/20 bg-primary/10 p-3">
                 <div className="flex items-start gap-2">

@@ -78,6 +78,7 @@ import {
   Phone,
   Plane,
   Plus,
+  QrCode,
   Scale,
   Search,
   Send,
@@ -103,6 +104,7 @@ import {
   X,
 } from "lucide-react-native";
 import Svg, { Path } from "react-native-svg";
+import QRCode from "react-native-qrcode-svg";
 import type { Session } from "@supabase/supabase-js";
 
 import {
@@ -153,6 +155,7 @@ import {
   deleteBusinessContentItem,
   fetchOwnedBusinessContent,
   fetchOwnedBusiness,
+  fetchVerifiedOwnedBusiness,
   fetchPublishedBusinesses,
   fetchPublishedBusinessSearchMatches,
   fetchWeeklyTrendingBusinessScores,
@@ -201,6 +204,7 @@ import {
   type PushNotificationStatus,
 } from "./src/push-notifications";
 import { getPublicBusinessContentItems } from "./src/contentVisibility";
+import { createBusinessReferralKit } from "./src/business-referral";
 import type {
   Business,
   BusinessContentImageInput,
@@ -1311,6 +1315,8 @@ function KoloApp() {
   const [ownedBusiness, setOwnedBusiness] = useState<Business | null>(
     isSupabaseConfigured ? null : defaultOwnedBusiness,
   );
+  const [verifiedOwnedBusiness, setVerifiedOwnedBusiness] =
+    useState<Business | null>(null);
   const [ownedContentItems, setOwnedContentItems] = useState<
     BusinessContentItem[]
   >([]);
@@ -2186,12 +2192,14 @@ function KoloApp() {
     if (!isSupabaseConfigured) {
       setOwnedBusiness(defaultOwnedBusiness);
       setOwnedContentItems([]);
+      setVerifiedOwnedBusiness(null);
       return;
     }
 
     if (!session?.user.id) {
       setOwnedBusiness(null);
       setOwnedContentItems([]);
+      setVerifiedOwnedBusiness(null);
       return;
     }
 
@@ -2201,6 +2209,9 @@ function KoloApp() {
     async function loadOwnedBusiness() {
       try {
         const owned = await fetchOwnedBusiness(activeSession.user.id);
+        const verified = owned
+          ? await fetchVerifiedOwnedBusiness(activeSession.user.id, owned.id)
+          : null;
 
         if (isMounted) {
           setOwnedBusiness(
@@ -2218,6 +2229,7 @@ function KoloApp() {
                 }
               : null,
           );
+          setVerifiedOwnedBusiness(verified);
 
           if (!owned) {
             setOwnedContentItems([]);
@@ -4569,6 +4581,7 @@ function KoloApp() {
               activeProfilePanel={activeProfilePanel}
               authMessage={authMessage}
               business={ownedBusiness}
+              referralBusiness={verifiedOwnedBusiness}
               contentItems={ownedContentItems}
               isDarkMode={isDarkMode}
               isAppleSignInAvailable={isAppleSignInAvailable}
@@ -8198,6 +8211,7 @@ function DashboardScreen({
   onProfilePanelChange,
   onSave,
   onUpdateContent,
+  referralBusiness,
 }: {
   activeProfilePanel?: ProfilePanel;
   business: Business | null;
@@ -8210,6 +8224,7 @@ function DashboardScreen({
   onProfilePanelChange?: (panel: ProfilePanel) => void;
   onSave: (business: Business) => Promise<void> | void;
   onUpdateContent: (input: BusinessContentUpdateInput) => Promise<void> | void;
+  referralBusiness: Business | null;
 }) {
   const [draft, setDraft] = useState(business ?? defaultOwnedBusiness);
   const [saved, setSaved] = useState(false);
@@ -8323,6 +8338,13 @@ function DashboardScreen({
             locale={locale}
             onEdit={() => setIsEditingProfile(true)}
           />
+          {referralBusiness?.slug ? (
+            <BusinessReferralKitCard
+              business={{ ...referralBusiness, slug: referralBusiness.slug }}
+              isDarkMode={isDarkMode}
+              locale={locale}
+            />
+          ) : null}
           {needsKeywordCompletion ? (
             <Pressable
               accessibilityRole="button"
@@ -8619,6 +8641,120 @@ function RankingExplanationCard({
             </Text>
           </View>
         ),
+      )}
+    </View>
+  );
+}
+
+function BusinessReferralKitCard({
+  business,
+  isDarkMode,
+  locale,
+}: {
+  business: Business & { slug: string };
+  isDarkMode: boolean;
+  locale: Locale;
+}) {
+  const [kit, setKit] = useState<ReturnType<
+    typeof createBusinessReferralKit
+  > | null>(null);
+  const copy =
+    locale === "uk"
+      ? {
+          description:
+            "Створіть персональне посилання та QR-код, щоб ділитися профілем бізнесу в Kolo.",
+          generate: "Створити посилання та QR-код",
+          ready:
+            "Ваш QR-код готовий. Відскануйте його або поділіться посиланням із клієнтами.",
+          share: "Поділитися або скопіювати",
+          title: "Поділіться профілем у Kolo",
+        }
+      : {
+          description:
+            "Create a personal link and QR code to share your Kolo business profile.",
+          generate: "Generate link and QR code",
+          ready:
+            "Your QR code is ready. Have customers scan it or share the link with them.",
+          share: "Share or copy link",
+          title: "Share your Kolo profile",
+        };
+
+  async function shareKit() {
+    if (!kit) {
+      return;
+    }
+
+    try {
+      await NativeShare.share({
+        message: kit.message,
+        title: business.name,
+        url: kit.referralUrl,
+      });
+    } catch (error) {
+      console.error("[kolo:mobile-business-referral-share]", error);
+    }
+  }
+
+  return (
+    <View style={[styles.referralKitCard, isDarkMode ? styles.darkCard : null]}>
+      <View style={styles.referralKitHeader}>
+        <View style={[styles.referralKitIcon, isDarkMode ? styles.darkIconBox : null]}>
+          <QrCode color={isDarkMode ? "#E5E5EA" : "#111111"} size={20} strokeWidth={2.5} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={[styles.referralKitTitle, isDarkMode ? styles.darkText : null]}>
+            {copy.title}
+          </Text>
+          <Text style={[styles.referralKitDescription, isDarkMode ? styles.darkMutedText : null]}>
+            {kit ? copy.ready : copy.description}
+          </Text>
+        </View>
+      </View>
+
+      {!kit ? (
+        <Pressable
+          accessibilityLabel={copy.generate}
+          accessibilityRole="button"
+          onPress={() => setKit(createBusinessReferralKit(business, locale))}
+          style={styles.referralKitGenerateButton}
+        >
+          <QrCode color="#FFFFFF" size={18} strokeWidth={2.7} />
+          <Text style={styles.referralKitGenerateButtonText}>{copy.generate}</Text>
+        </Pressable>
+      ) : (
+        <View style={styles.referralKitReadyContent}>
+          <View style={styles.referralQrFrame}>
+            <QRCode
+              backgroundColor="#FFFFFF"
+              color="#101826"
+              size={172}
+              value={kit.referralUrl}
+            />
+          </View>
+          <Pressable
+            accessibilityLabel={copy.share}
+            accessibilityRole="button"
+            onPress={() => void shareKit()}
+            style={[
+              styles.referralKitShareButton,
+              isDarkMode ? styles.darkReferralKitShareButton : null,
+            ]}
+          >
+            <Share2
+              color={isDarkMode ? "#F5F5F7" : "#111111"}
+              size={18}
+              strokeWidth={2.7}
+            />
+            <Text
+              style={[
+                styles.referralKitShareButtonText,
+                isDarkMode ? styles.darkReferralKitShareButtonText : null,
+              ]}
+            >
+              {copy.share}
+            </Text>
+          </Pressable>
+        </View>
       )}
     </View>
   );
@@ -11421,6 +11557,7 @@ function ProfileScreen({
   onUpdateContent,
   profile,
   pushNotificationStatus,
+  referralBusiness,
   savedBusinesses,
   savedBusyBusinessId,
   savedSearchBusyKey,
@@ -11460,6 +11597,7 @@ function ProfileScreen({
   onUpdateContent: (input: BusinessContentUpdateInput) => Promise<void> | void;
   profile: UserProfile | null;
   pushNotificationStatus: PushNotificationStatus;
+  referralBusiness: Business | null;
   savedBusinesses: Business[];
   savedBusyBusinessId: string | null;
   savedSearchBusyKey: string | null;
@@ -11608,6 +11746,7 @@ function ProfileScreen({
         onProfilePanelChange={onProfilePanelChange}
         onSave={onBusinessSave}
         onUpdateContent={onUpdateContent}
+        referralBusiness={referralBusiness}
       />
     );
   }
@@ -18110,6 +18249,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexDirection: "row",
     gap: 12,
+    marginHorizontal: 12,
     padding: 16,
   },
   keywordCompletionText: {
@@ -19737,6 +19877,87 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.06,
     shadowRadius: 20,
   },
+  referralKitCard: {
+    backgroundColor: "#FFFEFB",
+    borderColor: "#D8CFC2",
+    borderRadius: 22,
+    borderWidth: 1,
+    gap: 14,
+    marginHorizontal: 12,
+    padding: 16,
+  },
+  referralKitDescription: {
+    color: "#6E6E73",
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 3,
+  },
+  referralKitGenerateButton: {
+    alignItems: "center",
+    backgroundColor: "#111111",
+    borderRadius: 14,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: 16,
+  },
+  referralKitGenerateButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  referralKitHeader: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 11,
+  },
+  referralKitIcon: {
+    alignItems: "center",
+    backgroundColor: "#F3EEE6",
+    borderColor: "#DED5C8",
+    borderRadius: 13,
+    borderWidth: 1,
+    height: 42,
+    justifyContent: "center",
+    width: 42,
+  },
+  referralKitReadyContent: {
+    alignItems: "center",
+    gap: 10,
+  },
+  referralKitShareButton: {
+    alignItems: "center",
+    borderColor: "#D8CFC2",
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    minHeight: 46,
+    paddingHorizontal: 16,
+    width: "100%",
+  },
+  referralKitShareButtonText: {
+    color: "#111111",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  referralKitTitle: {
+    color: "#111111",
+    fontSize: 17,
+    fontWeight: "900",
+    lineHeight: 21,
+  },
+  referralQrFrame: {
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderColor: "#E5E5EA",
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: "center",
+    padding: 8,
+  },
   pickerBackdrop: {
     backgroundColor: "transparent",
     flex: 1,
@@ -19993,6 +20214,13 @@ const styles = StyleSheet.create({
   darkSearchSuggestionChip: {
     backgroundColor: "#1C1C1E",
     borderColor: "#3A3A3C",
+  },
+  darkReferralKitShareButton: {
+    backgroundColor: "#2C2C2E",
+    borderColor: "#636366",
+  },
+  darkReferralKitShareButtonText: {
+    color: "#F5F5F7",
   },
   searchPanel: {
     backgroundColor: "#FFFEFB",

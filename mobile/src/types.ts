@@ -33,6 +33,7 @@ export type Business = {
   contentItems?: BusinessContentItem[];
   createdAt?: string;
   updatedAt?: string;
+  verifiedAt?: string;
 };
 
 export type BusinessContentType = "service" | "event" | "product";

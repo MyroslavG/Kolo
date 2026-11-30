@@ -43,6 +43,7 @@ Entity fields:
 | `content_create` | Owner creates a service, event, or product. | `user_id`, `business_id`, `content_item_id`, `content_type` |
 | `content_update` | Owner updates a service, event, or product. | `user_id`, `business_id`, `content_item_id`, `content_type` |
 | `content_delete` | Owner deletes a service, event, or product. | `user_id`, `business_id`, `content_item_id`, `content_type` |
+| `user_activated` | A registered user completes their first discovery action: a search or business profile view. Recorded once per user by the database. | `user_id`, `metadata.activationEvent`, `metadata.activationPlatform`, `metadata.sourceEventId` |
 | `notification_view` | Logged-in user sees an in-app notification. | `user_id`, `metadata.notificationId` |
 | `notification_dismiss` | Logged-in user dismisses an in-app notification. | `user_id`, `metadata.notificationId` |
 
@@ -69,6 +70,26 @@ Recommended keys:
 - Notification: `notificationId`
 - Content: `title`
 
+## Acquisition Attribution
+
+Kolo records first-touch attribution once per registered user in
+`user_acquisition_attribution` and attaches that snapshot to later analytics
+events. Activation events inherit the values from the discovery action that
+activated the user.
+
+Use these query parameters in campaign links:
+
+- `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`
+- `partner` (or `kolo_partner`) for a named organization, creator, or referral
+- `kolo_city` for the campaign's intended city
+
+Use lowercase, hyphen- or underscore-separated names, for example:
+`?utm_source=instagram&utm_medium=social&utm_campaign=winter-launch&partner=uca-toronto&kolo_city=Toronto`.
+
+The first-touch record contains the source, campaign, partner, city, platform,
+landing path, and referrer domain. Do not use attribution fields for access
+control or other authorization decisions.
+
 ## Funnel Metrics Covered
 
 This taxonomy supports:
@@ -77,6 +98,7 @@ This taxonomy supports:
 - registered/signed in -> `signup`, `signin`
 - searched -> `search`, `search_zero_results`
 - opened business -> `business_profile_view`
+- registered user completes first discovery action -> `user_activated`
 - opened service/event/product -> `content_view`
 - contacted business -> `contact_click`
 - saved or shared -> `save_business`, `unsave_business`, `share`

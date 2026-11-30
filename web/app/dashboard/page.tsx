@@ -101,6 +101,7 @@ export default async function DashboardPage() {
   const localizedCities = localizeCities(cities, locale);
   let registrations: Registration[] = [];
   let publishedBusinessesByRegistrationId = new Map<string, BusinessRow>();
+  let verifiedOwnedBusinessesByRegistrationId = new Map<string, BusinessRow>();
   const contentItemsByRegistrationId = new Map<string, BusinessContentRow[]>();
   let profile: ProfileRow | null = null;
   let savedBusinesses: Business[] = [];
@@ -146,6 +147,23 @@ export default async function DashboardPage() {
 
       publishedBusinessesByRegistrationId = new Map(
         (businesses ?? [])
+          .filter((business) => business.registration_id)
+          .map((business) => [business.registration_id as string, business]),
+      );
+
+      const { data: verifiedOwnedBusinesses } = await supabase
+        .from("businesses")
+        .select("*")
+        .eq("owner_id", user.id)
+        .eq("status", "published")
+        .not("verified_at", "is", null)
+        .in(
+          "registration_id",
+          registrations.map((registration) => registration.id),
+        );
+
+      verifiedOwnedBusinessesByRegistrationId = new Map(
+        (verifiedOwnedBusinesses ?? [])
           .filter((business) => business.registration_id)
           .map((business) => [business.registration_id as string, business]),
       );
@@ -219,6 +237,9 @@ export default async function DashboardPage() {
                   key={registration.id}
                   registration={registration}
                   publishedBusiness={publishedBusinessesByRegistrationId.get(
+                    registration.id,
+                  )}
+                  verifiedBusiness={verifiedOwnedBusinessesByRegistrationId.get(
                     registration.id,
                   )}
                   contentItems={contentItemsByRegistrationId.get(registration.id) ?? []}

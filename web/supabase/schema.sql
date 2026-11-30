@@ -51,6 +51,22 @@ set contact_email = email
 where contact_email is null
   and email is not null;
 
+create table if not exists public.user_acquisition_attribution (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  source text not null default 'direct',
+  medium text,
+  campaign text,
+  content text,
+  term text,
+  partner text,
+  city text,
+  landing_path text,
+  referrer_domain text,
+  platform text not null check (platform in ('mobile', 'server', 'web')),
+  captured_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.business_registrations (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
@@ -387,7 +403,8 @@ create table if not exists public.analytics_events (
       'share',
       'signin',
       'signup',
-      'unsave_business'
+      'unsave_business',
+      'user_activated'
     )
   ),
   platform text not null check (platform in ('mobile', 'server', 'web')),
@@ -442,7 +459,8 @@ alter table public.analytics_events
       'share',
       'signin',
       'signup',
-      'unsave_business'
+      'unsave_business',
+      'user_activated'
     )
   );
 
@@ -471,6 +489,15 @@ on public.analytics_events (event_type, occurred_at desc);
 
 create index if not exists analytics_events_user_time_idx
 on public.analytics_events (user_id, occurred_at desc);
+
+create index if not exists user_acquisition_attribution_source_campaign_idx
+on public.user_acquisition_attribution (source, campaign, captured_at desc);
+
+grant select, insert, update on public.user_acquisition_attribution to authenticated;
+
+create unique index if not exists analytics_events_user_activated_once_idx
+on public.analytics_events (user_id)
+where event_type = 'user_activated';
 
 create index if not exists analytics_events_business_time_idx
 on public.analytics_events (business_id, occurred_at desc);
@@ -704,6 +731,11 @@ create trigger profiles_set_updated_at
 before update on public.profiles
 for each row execute function public.set_updated_at();
 
+drop trigger if exists user_acquisition_attribution_set_updated_at on public.user_acquisition_attribution;
+create trigger user_acquisition_attribution_set_updated_at
+before update on public.user_acquisition_attribution
+for each row execute function public.set_updated_at();
+
 drop trigger if exists business_registrations_set_updated_at on public.business_registrations;
 create trigger business_registrations_set_updated_at
 before update on public.business_registrations
@@ -854,6 +886,55 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
 after insert on auth.users
 for each row execute function public.handle_new_user();
+
+create or replace function public.record_user_activation()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  insert into public.analytics_events (
+    event_type,
+    platform,
+    user_id,
+    metadata
+  )
+  values (
+    'user_activated',
+    'server',
+    new.user_id,
+    jsonb_strip_nulls(jsonb_build_object(
+      'activationEvent', new.event_type,
+      'activationPlatform', new.platform,
+      'sourceEventId', new.id,
+      'acquisitionCampaign', new.metadata -> 'acquisitionCampaign',
+      'acquisitionCity', coalesce(
+        new.metadata -> 'acquisitionCity',
+        to_jsonb(nullif(new.city, ''))
+      ),
+      'acquisitionContent', new.metadata -> 'acquisitionContent',
+      'acquisitionMedium', new.metadata -> 'acquisitionMedium',
+      'acquisitionPartner', new.metadata -> 'acquisitionPartner',
+      'acquisitionReferrerDomain', new.metadata -> 'acquisitionReferrerDomain',
+      'acquisitionSource', new.metadata -> 'acquisitionSource',
+      'acquisitionTerm', new.metadata -> 'acquisitionTerm'
+    ))
+  )
+  on conflict (user_id) where event_type = 'user_activated' do nothing;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists analytics_events_record_user_activation on public.analytics_events;
+create trigger analytics_events_record_user_activation
+after insert on public.analytics_events
+for each row
+when (
+  new.user_id is not null
+  and new.event_type in ('search', 'business_profile_view')
+)
+execute function public.record_user_activation();
 
 create or replace function public.is_admin(user_id uuid default auth.uid())
 returns boolean
@@ -2425,6 +2506,7 @@ $$;
 grant execute on function public.create_feed_comment(uuid, text) to authenticated;
 
 alter table public.profiles enable row level security;
+alter table public.user_acquisition_attribution enable row level security;
 alter table public.business_registrations enable row level security;
 alter table public.businesses enable row level security;
 alter table public.business_claim_invites enable row level security;
@@ -2446,6 +2528,25 @@ drop policy if exists "Profiles are visible to owner and admins" on public.profi
 create policy "Profiles are visible to owner and admins"
 on public.profiles for select
 using ((select auth.uid()) = id or public.is_admin());
+
+drop policy if exists "Users and admins can view user acquisition attribution" on public.user_acquisition_attribution;
+create policy "Users and admins can view user acquisition attribution"
+on public.user_acquisition_attribution for select
+to authenticated
+using ((select auth.uid()) = user_id or public.is_admin());
+
+drop policy if exists "Users can create their own acquisition attribution" on public.user_acquisition_attribution;
+create policy "Users can create their own acquisition attribution"
+on public.user_acquisition_attribution for insert
+to authenticated
+with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update their own acquisition attribution" on public.user_acquisition_attribution;
+create policy "Users can update their own acquisition attribution"
+on public.user_acquisition_attribution for update
+to authenticated
+using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can update their own profile" on public.profiles;
 create policy "Users can update their own profile"

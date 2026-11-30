@@ -10,6 +10,7 @@ import {
   Grid3X3,
   Mail,
   Phone,
+  QrCode,
   RadioTower,
   ShieldCheck,
   Trash2,
@@ -85,6 +86,7 @@ const text = {
     media: "Media KPI",
     registrations: "Перевірка бізнесів",
     users: "Користувачі",
+    partnerKit: "Partner kit",
     addProspect: "Додати prospect",
     listTitle: "Prospects",
     empty: "Prospects поки немає.",
@@ -121,6 +123,7 @@ const text = {
     media: "Media KPI",
     registrations: "Business review",
     users: "Users",
+    partnerKit: "Partner kit",
     addProspect: "Add prospect",
     listTitle: "Prospects",
     empty: "No prospects yet.",
@@ -241,6 +244,12 @@ export default async function AdminProspectsPage({
             <Link href="/admin/users">
               <UsersRound className="h-4 w-4" />
               {labels.users}
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/admin/partner-kit">
+              <QrCode className="h-4 w-4" />
+              {labels.partnerKit}
             </Link>
           </Button>
         </div>

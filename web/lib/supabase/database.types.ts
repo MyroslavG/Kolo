@@ -46,7 +46,8 @@ export type AnalyticsEventType =
   | "share"
   | "signin"
   | "signup"
-  | "unsave_business";
+  | "unsave_business"
+  | "user_activated";
 export type AnalyticsPlatform = "mobile" | "server" | "web";
 export type MediaCampaignType =
   | "announcement"
@@ -105,6 +106,53 @@ export type Database = {
           avatar_url?: string | null;
           role?: AppRole;
           created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_acquisition_attribution: {
+        Row: {
+          user_id: string;
+          source: string;
+          medium: string | null;
+          campaign: string | null;
+          content: string | null;
+          term: string | null;
+          partner: string | null;
+          city: string | null;
+          landing_path: string | null;
+          referrer_domain: string | null;
+          platform: AnalyticsPlatform;
+          captured_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          source?: string;
+          medium?: string | null;
+          campaign?: string | null;
+          content?: string | null;
+          term?: string | null;
+          partner?: string | null;
+          city?: string | null;
+          landing_path?: string | null;
+          referrer_domain?: string | null;
+          platform: AnalyticsPlatform;
+          captured_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          source?: string;
+          medium?: string | null;
+          campaign?: string | null;
+          content?: string | null;
+          term?: string | null;
+          partner?: string | null;
+          city?: string | null;
+          landing_path?: string | null;
+          referrer_domain?: string | null;
+          platform?: AnalyticsPlatform;
+          captured_at?: string;
           updated_at?: string;
         };
         Relationships: [];

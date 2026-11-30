@@ -3,6 +3,12 @@
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
+  getAcquisitionMetadata,
+  getAttributionCity,
+  getWebAcquisitionAttribution,
+  type AcquisitionAttribution,
+} from "@/lib/acquisition";
+import {
   ANALYTICS_ALL_CATEGORY,
   ANALYTICS_ALL_LOCATION,
   normalizeAnalyticsCategorySlug,
@@ -28,6 +34,7 @@ type TrackAnalyticsEventInput = Omit<
 
 const anonymousIdKey = "kolo-anonymous-id";
 const sessionIdKey = "kolo-analytics-session-id";
+const syncedAttributionKeys = new Set<string>();
 
 export type ContactAnalyticsTarget = {
   businessId?: string;
@@ -49,7 +56,12 @@ export async function trackAnalyticsEvent(input: TrackAnalyticsEventInput) {
     const {
       data: { session },
     } = await supabase.auth.getSession();
-    const metadata = removeUndefinedValues(input.metadata ?? {});
+    const attribution = getWebAcquisitionAttribution();
+    const attributionCity = getAttributionCity(input.city);
+    const metadata = removeUndefinedValues({
+      ...getAcquisitionMetadata(attribution, attributionCity),
+      ...input.metadata,
+    });
     const hasSearchContext =
       input.event_type === "search" ||
       input.event_type === "search_zero_results" ||
@@ -80,8 +92,67 @@ export async function trackAnalyticsEvent(input: TrackAnalyticsEventInput) {
         eventType: input.event_type,
       });
     }
+
+    if (session?.user.id) {
+      void syncUserAttribution({
+        attribution,
+        city: attributionCity,
+        supabase,
+        userId: session.user.id,
+      });
+    }
   } catch (error) {
     console.error("[kolo:web-analytics]", error);
+  }
+}
+
+async function syncUserAttribution({
+  attribution,
+  city,
+  supabase,
+  userId,
+}: {
+  attribution: AcquisitionAttribution;
+  city?: string;
+  supabase: ReturnType<typeof createClient>;
+  userId: string;
+}) {
+  const syncKey = `${userId}:${city ?? "first-touch"}`;
+
+  if (syncedAttributionKeys.has(syncKey)) {
+    return;
+  }
+
+  syncedAttributionKeys.add(syncKey);
+
+  try {
+    await supabase.from("user_acquisition_attribution").upsert(
+      {
+        campaign: attribution.campaign ?? null,
+        city: attribution.city ?? city ?? null,
+        content: attribution.content ?? null,
+        landing_path: attribution.landingPath ?? null,
+        medium: attribution.medium ?? null,
+        partner: attribution.partner ?? null,
+        platform: "web",
+        referrer_domain: attribution.referrerDomain ?? null,
+        source: attribution.source,
+        term: attribution.term ?? null,
+        user_id: userId,
+      },
+      { ignoreDuplicates: true, onConflict: "user_id" },
+    );
+
+    if (city && !attribution.city) {
+      await supabase
+        .from("user_acquisition_attribution")
+        .update({ city })
+        .eq("user_id", userId)
+        .is("city", null);
+    }
+  } catch (error) {
+    syncedAttributionKeys.delete(syncKey);
+    console.error("[kolo:web-acquisition]", error);
   }
 }
 

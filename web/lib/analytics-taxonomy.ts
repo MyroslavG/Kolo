@@ -17,6 +17,7 @@ export const analyticsEventTypes = [
   "content_create",
   "content_update",
   "content_delete",
+  "user_activated",
   "notification_view",
   "notification_dismiss",
 ] as const;
@@ -147,6 +148,16 @@ export const analyticsTaxonomy = {
   content_delete: {
     description: "A business owner deletes a service, event, or product.",
     primaryFields: ["user_id", "business_id", "content_item_id", "content_type"],
+  },
+  user_activated: {
+    description:
+      "A registered user completes their first discovery action by searching or opening a business.",
+    primaryFields: [
+      "user_id",
+      "metadata.activationEvent",
+      "metadata.activationPlatform",
+      "metadata.sourceEventId",
+    ],
   },
   notification_view: {
     description: "A logged-in user sees an in-app notification.",

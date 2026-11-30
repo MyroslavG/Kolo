@@ -10,6 +10,12 @@ import {
   normalizeAnalyticsCategorySlug,
   normalizeAnalyticsCity,
 } from "./analytics-normalization";
+import {
+  getAttributionCity,
+  getMobileAcquisitionAttribution,
+  getMobileAcquisitionMetadata,
+  type MobileAcquisitionAttribution,
+} from "./acquisition";
 import { isSupabaseConfigured, supabase } from "./supabase";
 import type { Business, BusinessContentItem } from "./types";
 
@@ -30,6 +36,7 @@ type TrackMobileAnalyticsEventInput = {
 
 const anonymousIdKey = "kolo-anonymous-id";
 const sessionIdKey = "kolo-analytics-session-id";
+const syncedAttributionKeys = new Set<string>();
 
 export async function trackMobileAnalyticsEvent({
   business,
@@ -50,6 +57,8 @@ export async function trackMobileAnalyticsEvent({
   }
 
   try {
+    const attribution = await getMobileAcquisitionAttribution();
+    const attributionCity = getAttributionCity(city ?? business?.city);
     const rawCategorySlug = categorySlug ?? business?.categorySlug ?? null;
     const rawCity = city ?? business?.city ?? null;
     const hasSearchContext =
@@ -76,14 +85,73 @@ export async function trackMobileAnalyticsEvent({
       content_item_id: contentItem?.id ?? null,
       content_type: contentItem?.type ?? null,
       event_type: eventType,
-      metadata: removeUndefinedValues(metadata ?? {}),
+      metadata: removeUndefinedValues({
+        ...getMobileAcquisitionMetadata(attribution, attributionCity),
+        ...metadata,
+      }),
       platform: "mobile",
       search_query: searchQuery ?? null,
       session_id: await getOrCreateStoredId(sessionIdKey, "session"),
       user_id: userId ?? null,
     });
+
+    if (userId) {
+      void syncUserAttribution({
+        attribution,
+        city: attributionCity,
+        userId,
+      });
+    }
   } catch (error) {
     console.error("[kolo:mobile-analytics]", error);
+  }
+}
+
+async function syncUserAttribution({
+  attribution,
+  city,
+  userId,
+}: {
+  attribution: MobileAcquisitionAttribution;
+  city?: string;
+  userId: string;
+}) {
+  const syncKey = `${userId}:${city ?? "first-touch"}`;
+
+  if (syncedAttributionKeys.has(syncKey)) {
+    return;
+  }
+
+  syncedAttributionKeys.add(syncKey);
+
+  try {
+    await supabase.from("user_acquisition_attribution").upsert(
+      {
+        campaign: attribution.campaign ?? null,
+        city: attribution.city ?? city ?? null,
+        content: attribution.content ?? null,
+        landing_path: attribution.landingPath ?? null,
+        medium: attribution.medium ?? null,
+        partner: attribution.partner ?? null,
+        platform: "mobile",
+        referrer_domain: null,
+        source: attribution.source,
+        term: attribution.term ?? null,
+        user_id: userId,
+      },
+      { ignoreDuplicates: true, onConflict: "user_id" },
+    );
+
+    if (city && !attribution.city) {
+      await supabase
+        .from("user_acquisition_attribution")
+        .update({ city })
+        .eq("user_id", userId)
+        .is("city", null);
+    }
+  } catch (error) {
+    syncedAttributionKeys.delete(syncKey);
+    console.error("[kolo:mobile-acquisition]", error);
   }
 }
 

@@ -17,6 +17,7 @@ export const analyticsEventTypes = [
   "content_create",
   "content_update",
   "content_delete",
+  "user_activated",
   "notification_view",
   "notification_dismiss",
   "notification_prompt_view",

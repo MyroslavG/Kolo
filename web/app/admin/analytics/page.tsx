@@ -83,12 +83,24 @@ const text = {
     conversionFromPrevious: "від попереднього кроку",
     acquisition: "Джерела залучення",
     acquisitionSubtitle:
-      "Перший зафіксований канал користувача за останні 60 днів.",
+      "Перший зафіксований канал, кампанія та партнер користувача за останні 60 днів.",
     visitorsLabel: "відвідувачі",
     searchesLabel: "пошуки",
     viewsLabel: "перегляди",
     contactsLabel: "контакти",
     conversionLabel: "конверсія",
+    weeklyGrowth: "Щотижневе зростання",
+    weeklyGrowthSubtitle: "Останні чотири календарні тижні",
+    week: "Тиждень",
+    registeredLabel: "Реєстрації",
+    activatedLabel: "Активовані",
+    contactedPeopleLabel: "Натиснули контакт",
+    campaignNaming: "Назви кампаній",
+    campaignNamingSubtitle:
+      "Використовуйте один формат для кожного поста, QR-коду та партнерського посилання.",
+    campaignNameFormat: "Кампанія: yyyy-mm-city-message",
+    campaignNameExample: "Приклад: 2026-12-ottawa-robobro",
+    campaignLinkFields: "Параметри посилання",
     retention: "Повернення користувачів",
     topCities: "Найчастіші міста",
     topCategories: "Найчастіші категорії",
@@ -144,12 +156,24 @@ const text = {
     conversionFromPrevious: "from previous step",
     acquisition: "Acquisition sources",
     acquisitionSubtitle:
-      "The first recorded user channel within the last 60 days.",
+      "The first recorded user channel, campaign, and partner within the last 60 days.",
     visitorsLabel: "visitors",
     searchesLabel: "searches",
     viewsLabel: "views",
     contactsLabel: "contacts",
     conversionLabel: "conversion",
+    weeklyGrowth: "Weekly growth",
+    weeklyGrowthSubtitle: "The last four calendar weeks",
+    week: "Week",
+    registeredLabel: "Registered",
+    activatedLabel: "Activated",
+    contactedPeopleLabel: "Contacted",
+    campaignNaming: "Campaign naming",
+    campaignNamingSubtitle:
+      "Use one format across every post, QR code, and partner link.",
+    campaignNameFormat: "Campaign: yyyy-mm-city-message",
+    campaignNameExample: "Example: 2026-12-ottawa-robobro",
+    campaignLinkFields: "Link fields",
     retention: "User retention",
     topCities: "Top searched cities",
     topCategories: "Top searched categories",
@@ -234,6 +258,7 @@ export default async function AdminAnalyticsPage() {
     viewedBusiness: labels.funnelViewedBusiness as string,
   });
   const acquisitionRows = getAcquisitionRows(events);
+  const weeklyGrowthRows = getWeeklyGrowthRows(events, locale);
 
   return (
     <main className="container grid gap-8 py-10">
@@ -354,6 +379,27 @@ export default async function AdminAnalyticsPage() {
           title={labels.acquisition as string}
           viewsLabel={labels.viewsLabel as string}
           visitorsLabel={labels.visitorsLabel as string}
+        />
+      </section>
+
+      <section className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <WeeklyGrowthCard
+          activatedLabel={labels.activatedLabel as string}
+          contactedLabel={labels.contactedPeopleLabel as string}
+          empty={labels.noData as string}
+          registeredLabel={labels.registeredLabel as string}
+          rows={weeklyGrowthRows}
+          subtitle={labels.weeklyGrowthSubtitle as string}
+          title={labels.weeklyGrowth as string}
+          usersLabel={labels.usersLabel as string}
+          weekLabel={labels.week as string}
+        />
+        <CampaignNamingCard
+          fieldsLabel={labels.campaignLinkFields as string}
+          formatLabel={labels.campaignNameFormat as string}
+          exampleLabel={labels.campaignNameExample as string}
+          subtitle={labels.campaignNamingSubtitle as string}
+          title={labels.campaignNaming as string}
         />
       </section>
 
@@ -611,6 +657,133 @@ function MiniStat({ label, value }: { label: string; value: number }) {
   );
 }
 
+function WeeklyGrowthCard({
+  activatedLabel,
+  contactedLabel,
+  empty,
+  registeredLabel,
+  rows,
+  subtitle,
+  title,
+  usersLabel,
+  weekLabel,
+}: {
+  activatedLabel: string;
+  contactedLabel: string;
+  empty: string;
+  registeredLabel: string;
+  rows: WeeklyGrowthRow[];
+  subtitle: string;
+  title: string;
+  usersLabel: string;
+  weekLabel: string;
+}) {
+  const hasData = rows.some(
+    (row) =>
+      row.activeUsers > 0 ||
+      row.activatedUsers > 0 ||
+      row.contactActors > 0 ||
+      row.registrations > 0,
+  );
+
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <div>
+          <h2 className="text-2xl font-black">{title}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
+        </div>
+        {hasData ? (
+          <div className="mt-5 overflow-x-auto rounded-md border">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="bg-muted/50 text-xs font-black uppercase tracking-normal text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-3">{weekLabel}</th>
+                  <th className="px-3 py-3 text-right">{usersLabel}</th>
+                  <th className="px-3 py-3 text-right">{registeredLabel}</th>
+                  <th className="px-3 py-3 text-right">{activatedLabel}</th>
+                  <th className="px-3 py-3 text-right">{contactedLabel}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr className="border-t" key={row.weekStart.toISOString()}>
+                    <th className="whitespace-nowrap px-3 py-3 font-black">
+                      {row.label}
+                    </th>
+                    <td className="px-3 py-3 text-right font-bold">
+                      {row.activeUsers}
+                    </td>
+                    <td className="px-3 py-3 text-right font-bold">
+                      {row.registrations}
+                    </td>
+                    <td className="px-3 py-3 text-right font-bold">
+                      {row.activatedUsers}
+                    </td>
+                    <td className="px-3 py-3 text-right font-bold">
+                      {row.contactActors}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="mt-5 rounded-md border bg-muted/30 p-4 text-sm font-semibold text-muted-foreground">
+            {empty}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CampaignNamingCard({
+  exampleLabel,
+  fieldsLabel,
+  formatLabel,
+  subtitle,
+  title,
+}: {
+  exampleLabel: string;
+  fieldsLabel: string;
+  formatLabel: string;
+  subtitle: string;
+  title: string;
+}) {
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <div>
+          <h2 className="text-2xl font-black">{title}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
+        </div>
+        <div className="mt-5 grid gap-3">
+          <div className="rounded-md border bg-muted/30 p-3">
+            <p className="text-xs font-bold uppercase tracking-normal text-muted-foreground">
+              {formatLabel}
+            </p>
+            <code className="mt-2 block text-sm font-black">
+              2026-12-ottawa-robobro
+            </code>
+            <p className="mt-2 text-xs font-semibold text-muted-foreground">
+              {exampleLabel}
+            </p>
+          </div>
+          <div className="rounded-md border bg-muted/30 p-3">
+            <p className="text-xs font-bold uppercase tracking-normal text-muted-foreground">
+              {fieldsLabel}
+            </p>
+            <code className="mt-2 block whitespace-pre-wrap break-words text-xs leading-6">
+              {"utm_source=instagram\nutm_medium=social\nutm_campaign=2026-12-ottawa-robobro\npartner=uca-toronto\nkolo_city=Toronto"}
+            </code>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function RetentionRow({
   label,
   value,
@@ -776,6 +949,73 @@ type AcquisitionRow = {
   visitors: number;
 };
 
+type WeeklyGrowthRow = {
+  activatedUsers: number;
+  activeUsers: number;
+  contactActors: number;
+  label: string;
+  registrations: number;
+  weekStart: Date;
+};
+
+function getWeeklyGrowthRows(
+  events: AnalyticsEventRow[],
+  locale: Locale,
+): WeeklyGrowthRow[] {
+  const currentWeekStart = getStartOfWeek(new Date());
+  const formatter = new Intl.DateTimeFormat(locale === "uk" ? "uk-CA" : "en-CA", {
+    day: "numeric",
+    month: "short",
+  });
+
+  return Array.from({ length: 4 }, (_, index) => {
+    const weekStart = new Date(currentWeekStart);
+    weekStart.setDate(currentWeekStart.getDate() - (3 - index) * 7);
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekStart.getDate() + 7);
+    const weekEvents = events.filter((event) => {
+      const eventTime = getEventTime(event);
+
+      return eventTime >= weekStart.getTime() && eventTime < weekEnd.getTime();
+    });
+    const activeUsers = getUniqueActorCount(weekEvents);
+    const registrations = getUniqueActorsFor(
+      weekEvents,
+      (event) => event.event_type === "signup",
+    ).size;
+    const activatedUsers = getUniqueActorsFor(
+      weekEvents,
+      (event) => event.event_type === "user_activated",
+    ).size;
+    const contactActors = getUniqueActorsFor(
+      weekEvents,
+      (event) => event.event_type === "contact_click",
+    ).size;
+    const weekLastDay = new Date(weekEnd);
+    weekLastDay.setDate(weekEnd.getDate() - 1);
+
+    return {
+      activatedUsers,
+      activeUsers,
+      contactActors,
+      label: `${formatter.format(weekStart)}–${formatter.format(weekLastDay)}`,
+      registrations,
+      weekStart,
+    };
+  });
+}
+
+function getStartOfWeek(date: Date) {
+  const start = new Date(date);
+  const day = start.getDay();
+  const offset = day === 0 ? -6 : 1 - day;
+
+  start.setDate(start.getDate() + offset);
+  start.setHours(0, 0, 0, 0);
+
+  return start;
+}
+
 function getAcquisitionRows(events: AnalyticsEventRow[]): AcquisitionRow[] {
   const sortedEvents = [...events].sort(
     (first, second) => getEventTime(first) - getEventTime(second),
@@ -891,6 +1131,20 @@ function getPercent(value: number, total: number) {
 }
 
 function getAcquisitionSource(event: AnalyticsEventRow) {
+  const acquisitionSource = getMetadataString(event, "acquisitionSource");
+  const acquisitionCampaign = getMetadataString(event, "acquisitionCampaign");
+  const acquisitionPartner = getMetadataString(event, "acquisitionPartner");
+
+  if (acquisitionSource) {
+    return [
+      getReadableLabel(acquisitionSource),
+      acquisitionCampaign ? getReadableLabel(acquisitionCampaign) : null,
+      acquisitionPartner ? getReadableLabel(acquisitionPartner) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
   const utmSource =
     getMetadataString(event, "utmSource") ??
     getMetadataString(event, "utm_source");

@@ -52,6 +52,7 @@ type PublicBusinessRow = {
   description: string;
   keywords?: string | null;
   status: string;
+  verified_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -387,6 +388,32 @@ export async function fetchOwnedBusiness(ownerId: string) {
   }
 
   return data ? mapRegistration(data as RegistrationRow) : null;
+}
+
+export async function fetchVerifiedOwnedBusiness(
+  ownerId: string,
+  registrationId: string,
+) {
+  if (!isSupabaseConfigured) {
+    return null;
+  }
+
+  const { data, error } = await supabase
+    .from("businesses")
+    .select("*")
+    .eq("owner_id", ownerId)
+    .eq("registration_id", registrationId)
+    .eq("status", "published")
+    .not("verified_at", "is", null)
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  return data
+    ? mapPublicBusiness(data as PublicBusinessRow, undefined, ownerId)
+    : null;
 }
 
 export async function fetchOwnedBusinessContent(
@@ -1021,6 +1048,7 @@ function mapPublicBusiness(
     website: business.website ?? "",
     contentItems,
     updatedAt: business.updated_at,
+    verifiedAt: business.verified_at ?? undefined,
   };
 }
 
