@@ -40,6 +40,8 @@ type BusinessContentRow =
   Database["public"]["Tables"]["business_content_items"]["Row"];
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 type SavedSearch = Database["public"]["Tables"]["saved_searches"]["Row"];
+type OwnerBusinessPerformance =
+  Database["public"]["Functions"]["get_owner_business_performance"]["Returns"][number];
 
 type OwnerProfile = {
   avatarUrl: string;
@@ -102,6 +104,10 @@ export default async function DashboardPage() {
   let registrations: Registration[] = [];
   let publishedBusinessesByRegistrationId = new Map<string, BusinessRow>();
   let verifiedOwnedBusinessesByRegistrationId = new Map<string, BusinessRow>();
+  let performanceByRegistrationId = new Map<
+    string,
+    OwnerBusinessPerformance
+  >();
   const contentItemsByRegistrationId = new Map<string, BusinessContentRow[]>();
   let profile: ProfileRow | null = null;
   let savedBusinesses: Business[] = [];
@@ -166,6 +172,30 @@ export default async function DashboardPage() {
         (verifiedOwnedBusinesses ?? [])
           .filter((business) => business.registration_id)
           .map((business) => [business.registration_id as string, business]),
+      );
+
+      const performanceRows = await Promise.all(
+        (verifiedOwnedBusinesses ?? [])
+          .filter((business) => business.registration_id)
+          .map(async (business) => {
+            const { data } = await supabase.rpc("get_owner_business_performance", {
+              period_days: 30,
+              target_business_id: business.id,
+            });
+
+            return [
+              business.registration_id as string,
+              data?.[0] ?? null,
+            ] as const;
+          }),
+      );
+
+      performanceByRegistrationId = new Map(
+        performanceRows.filter(
+          (
+            row,
+          ): row is [string, OwnerBusinessPerformance] => row[1] !== null,
+        ),
       );
 
       const { data: contentItems } = await supabase
@@ -242,6 +272,7 @@ export default async function DashboardPage() {
                   verifiedBusiness={verifiedOwnedBusinessesByRegistrationId.get(
                     registration.id,
                   )}
+                  performance={performanceByRegistrationId.get(registration.id)}
                   contentItems={contentItemsByRegistrationId.get(registration.id) ?? []}
                   categories={localizedCategories}
                   cities={localizedCities}

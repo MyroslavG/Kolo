@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type ReactNode, useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  BarChart3,
   CalendarDays,
   DollarSign,
   Edit3,
@@ -12,11 +13,13 @@ import {
   Instagram,
   LinkIcon,
   MapPin,
+  MousePointerClick,
   Phone,
   Plus,
   Save,
   SearchCheck,
   Trash2,
+  UsersRound,
 } from "lucide-react";
 
 import {
@@ -63,12 +66,15 @@ type Registration =
 type PublishedBusiness = Database["public"]["Tables"]["businesses"]["Row"];
 type BusinessContentRow =
   Database["public"]["Tables"]["business_content_items"]["Row"];
+type BusinessPerformance =
+  Database["public"]["Functions"]["get_owner_business_performance"]["Returns"][number];
 
 type DashboardBusinessEditorProps = {
   categories: Category[];
   cities: City[];
   contentItems: BusinessContentRow[];
   locale: Locale;
+  performance?: BusinessPerformance;
   publishedBusiness?: PublishedBusiness;
   verifiedBusiness?: PublishedBusiness;
   registration: Registration;
@@ -148,6 +154,13 @@ const text = {
       "Додавайте послуги, продукти й події. Нові або оновлені записи допомагають профілю виглядати активним.",
     rankingEvents:
       "Майбутні події отримують додатковий пріоритет, коли вони релевантні пошуку.",
+    performanceTitle: "Результати за 30 днів",
+    performanceDescription:
+      "Показуємо підсумки дій із профілем без даних про відвідувачів.",
+    profileViews: "Перегляди профілю",
+    uniqueViewers: "Люди, які переглянули",
+    contactActions: "Дії з контактами",
+    referralVisits: "Переходи за вашим посиланням",
     add: "Додати",
     update: "Оновити",
     delete: "Видалити",
@@ -227,6 +240,13 @@ const text = {
       "Add services, products, and events. New or updated items help your profile look active.",
     rankingEvents:
       "Upcoming events receive extra priority when they are relevant to the search.",
+    performanceTitle: "Last 30 days",
+    performanceDescription:
+      "See profile activity totals without exposing visitor information.",
+    profileViews: "Profile views",
+    uniqueViewers: "People reached",
+    contactActions: "Contact actions",
+    referralVisits: "Visits from your link",
     add: "Add",
     update: "Update",
     delete: "Delete",
@@ -245,6 +265,7 @@ export function DashboardBusinessEditor({
   cities,
   contentItems,
   locale,
+  performance,
   publishedBusiness,
   verifiedBusiness,
   registration,
@@ -365,6 +386,9 @@ export function DashboardBusinessEditor({
           </div>
 
           <aside className="grid content-start gap-3 rounded-lg border bg-background/70 p-4">
+            {verifiedBusiness ? (
+              <BusinessPerformanceCard locale={locale} performance={performance} />
+            ) : null}
             {verifiedBusiness ? (
               <BusinessReferralKit
                 business={{
@@ -651,6 +675,64 @@ export function DashboardBusinessEditor({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function BusinessPerformanceCard({
+  locale,
+  performance,
+}: {
+  locale: Locale;
+  performance?: BusinessPerformance;
+}) {
+  const labels = text[locale];
+  const formatter = new Intl.NumberFormat(locale === "uk" ? "uk-UA" : "en-CA");
+  const metrics = [
+    {
+      icon: BarChart3,
+      label: labels.profileViews,
+      value: performance?.profile_views ?? 0,
+    },
+    {
+      icon: UsersRound,
+      label: labels.uniqueViewers,
+      value: performance?.unique_profile_viewers ?? 0,
+    },
+    {
+      icon: MousePointerClick,
+      label: labels.contactActions,
+      value: performance?.contact_actions ?? 0,
+    },
+    {
+      icon: LinkIcon,
+      label: labels.referralVisits,
+      value: performance?.referral_visits ?? 0,
+    },
+  ];
+
+  return (
+    <section className="rounded-lg border border-primary/20 bg-primary/5 p-4">
+      <div className="flex items-start gap-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+          <BarChart3 className="h-5 w-5" />
+        </span>
+        <div>
+          <h3 className="text-base font-black">{labels.performanceTitle}</h3>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            {labels.performanceDescription}
+          </p>
+        </div>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        {metrics.map(({ icon: Icon, label, value }) => (
+          <div className="rounded-md border bg-background/80 p-3" key={label}>
+            <Icon className="h-4 w-4 text-primary" />
+            <p className="mt-2 text-xl font-black">{formatter.format(value)}</p>
+            <p className="mt-1 text-xs leading-4 text-muted-foreground">{label}</p>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

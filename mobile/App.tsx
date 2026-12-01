@@ -48,6 +48,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import {
+  BarChart3,
   Bell,
   Bookmark,
   Calculator,
@@ -69,9 +70,11 @@ import {
   HeartPulse,
   Home,
   Lock,
+  LinkIcon,
   MapPin,
   Megaphone,
   MessageCircle,
+  MousePointerClick,
   Moon,
   MoreHorizontal,
   Pencil,
@@ -100,6 +103,7 @@ import {
   Upload,
   Utensils,
   UserRound,
+  UsersRound,
   Wrench,
   X,
 } from "lucide-react-native";
@@ -153,6 +157,7 @@ import {
   createBusinessContentItem,
   createBusinessRegistration,
   deleteBusinessContentItem,
+  fetchOwnerBusinessPerformance,
   fetchOwnedBusinessContent,
   fetchOwnedBusiness,
   fetchVerifiedOwnedBusiness,
@@ -164,6 +169,7 @@ import {
   updateBusinessContentItem,
   updateOwnedBusiness,
   type BusinessLogoInput,
+  type BusinessOwnerPerformance,
   type BusinessRegistrationInput,
   type BusinessSearchMatch,
 } from "./src/directory";
@@ -567,6 +573,13 @@ const copy = {
       "Оновлюйте послуги, продукти й події, щоб профіль виглядав активним.",
     rankingEvents:
       "Майбутні події отримують додатковий пріоритет у релевантних результатах.",
+    businessPerformanceTitle: "Результати за 30 днів",
+    businessPerformanceDescription:
+      "Підсумки дій із профілем без даних про відвідувачів.",
+    profileViews: "Перегляди профілю",
+    peopleReached: "Люди, які переглянули",
+    contactActions: "Дії з контактами",
+    referralVisits: "Переходи за посиланням",
     featuredBusinesses: "Бізнеси для вас",
     instagram: "Instagram",
     logo: "Логотип",
@@ -899,6 +912,13 @@ const copy = {
       "Keep services, products, and events updated so the profile looks active.",
     rankingEvents:
       "Upcoming events receive extra priority in relevant results.",
+    businessPerformanceTitle: "Last 30 days",
+    businessPerformanceDescription:
+      "Profile activity totals without exposing visitor information.",
+    profileViews: "Profile views",
+    peopleReached: "People reached",
+    contactActions: "Contact actions",
+    referralVisits: "Visits from your link",
     featuredBusinesses: "Businesses for you",
     instagram: "Instagram",
     logo: "Logo",
@@ -1317,6 +1337,8 @@ function KoloApp() {
   );
   const [verifiedOwnedBusiness, setVerifiedOwnedBusiness] =
     useState<Business | null>(null);
+  const [ownedBusinessPerformance, setOwnedBusinessPerformance] =
+    useState<BusinessOwnerPerformance | null>(null);
   const [ownedContentItems, setOwnedContentItems] = useState<
     BusinessContentItem[]
   >([]);
@@ -2193,6 +2215,7 @@ function KoloApp() {
       setOwnedBusiness(defaultOwnedBusiness);
       setOwnedContentItems([]);
       setVerifiedOwnedBusiness(null);
+      setOwnedBusinessPerformance(null);
       return;
     }
 
@@ -2200,6 +2223,7 @@ function KoloApp() {
       setOwnedBusiness(null);
       setOwnedContentItems([]);
       setVerifiedOwnedBusiness(null);
+      setOwnedBusinessPerformance(null);
       return;
     }
 
@@ -2212,6 +2236,15 @@ function KoloApp() {
         const verified = owned
           ? await fetchVerifiedOwnedBusiness(activeSession.user.id, owned.id)
           : null;
+        let performance: BusinessOwnerPerformance | null = null;
+
+        if (verified) {
+          try {
+            performance = await fetchOwnerBusinessPerformance(verified.id);
+          } catch (error) {
+            console.error("[kolo:mobile-owned-business-performance]", error);
+          }
+        }
 
         if (isMounted) {
           setOwnedBusiness(
@@ -2230,6 +2263,7 @@ function KoloApp() {
               : null,
           );
           setVerifiedOwnedBusiness(verified);
+          setOwnedBusinessPerformance(performance);
 
           if (!owned) {
             setOwnedContentItems([]);
@@ -4581,6 +4615,7 @@ function KoloApp() {
               activeProfilePanel={activeProfilePanel}
               authMessage={authMessage}
               business={ownedBusiness}
+              businessPerformance={ownedBusinessPerformance}
               referralBusiness={verifiedOwnedBusiness}
               contentItems={ownedContentItems}
               isDarkMode={isDarkMode}
@@ -8202,6 +8237,7 @@ function RegisterScreen({
 function DashboardScreen({
   activeProfilePanel,
   business,
+  businessPerformance,
   contentItems,
   isDarkMode,
   labels,
@@ -8215,6 +8251,7 @@ function DashboardScreen({
 }: {
   activeProfilePanel?: ProfilePanel;
   business: Business | null;
+  businessPerformance: BusinessOwnerPerformance | null;
   contentItems: BusinessContentItem[];
   isDarkMode: boolean;
   labels: Record<string, string>;
@@ -8338,6 +8375,13 @@ function DashboardScreen({
             locale={locale}
             onEdit={() => setIsEditingProfile(true)}
           />
+          {referralBusiness ? (
+            <BusinessPerformanceCard
+              isDarkMode={isDarkMode}
+              labels={labels}
+              performance={businessPerformance}
+            />
+          ) : null}
           {referralBusiness?.slug ? (
             <BusinessReferralKitCard
               business={{ ...referralBusiness, slug: referralBusiness.slug }}
@@ -8642,6 +8686,73 @@ function RankingExplanationCard({
           </View>
         ),
       )}
+    </View>
+  );
+}
+
+function BusinessPerformanceCard({
+  isDarkMode,
+  labels,
+  performance,
+}: {
+  isDarkMode: boolean;
+  labels: Record<string, string>;
+  performance: BusinessOwnerPerformance | null;
+}) {
+  const metrics = [
+    {
+      icon: BarChart3,
+      label: labels.profileViews,
+      value: performance?.profileViews ?? 0,
+    },
+    {
+      icon: UsersRound,
+      label: labels.peopleReached,
+      value: performance?.uniqueProfileViewers ?? 0,
+    },
+    {
+      icon: MousePointerClick,
+      label: labels.contactActions,
+      value: performance?.contactActions ?? 0,
+    },
+    {
+      icon: LinkIcon,
+      label: labels.referralVisits,
+      value: performance?.referralVisits ?? 0,
+    },
+  ];
+
+  return (
+    <View style={[styles.businessPerformanceCard, isDarkMode ? styles.darkCard : null]}>
+      <View style={styles.businessPerformanceHeader}>
+        <View style={[styles.businessPerformanceIcon, isDarkMode ? styles.darkIconBox : null]}>
+          <BarChart3 color={isDarkMode ? "#E5E5EA" : "#111111"} size={20} strokeWidth={2.5} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={[styles.businessPerformanceTitle, isDarkMode ? styles.darkText : null]}>
+            {labels.businessPerformanceTitle}
+          </Text>
+          <Text style={[styles.businessPerformanceDescription, isDarkMode ? styles.darkMutedText : null]}>
+            {labels.businessPerformanceDescription}
+          </Text>
+        </View>
+      </View>
+      <View style={styles.businessPerformanceGrid}>
+        {metrics.map(({ icon: Icon, label, value }) => (
+          <View
+            key={label}
+            style={[styles.businessPerformanceMetric, isDarkMode ? styles.darkSettingRow : null]}
+          >
+            <Icon color={isDarkMode ? "#E5E5EA" : "#111111"} size={16} strokeWidth={2.5} />
+            <Text style={[styles.businessPerformanceValue, isDarkMode ? styles.darkText : null]}>
+              {value.toLocaleString()}
+            </Text>
+            <Text style={[styles.businessPerformanceLabel, isDarkMode ? styles.darkMutedText : null]}>
+              {label}
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -11528,6 +11639,7 @@ function ProfileScreen({
   activeProfilePanel,
   authMessage,
   business,
+  businessPerformance,
   contentItems,
   isDarkMode,
   isAppleSignInAvailable,
@@ -11568,6 +11680,7 @@ function ProfileScreen({
   activeProfilePanel: ProfilePanel;
   authMessage: string;
   business: Business | null;
+  businessPerformance: BusinessOwnerPerformance | null;
   contentItems: BusinessContentItem[];
   isDarkMode: boolean;
   isAppleSignInAvailable: boolean;
@@ -11737,6 +11850,7 @@ function ProfileScreen({
       <DashboardScreen
         activeProfilePanel={activeProfilePanel}
         business={business}
+        businessPerformance={businessPerformance}
         contentItems={contentItems}
         isDarkMode={isDarkMode}
         labels={labels}
@@ -19876,6 +19990,70 @@ const styles = StyleSheet.create({
     shadowOffset: { height: 14, width: 0 },
     shadowOpacity: 0.06,
     shadowRadius: 20,
+  },
+  businessPerformanceCard: {
+    backgroundColor: "#FFFEFB",
+    borderColor: "#D8CFC2",
+    borderRadius: 22,
+    borderWidth: 1,
+    gap: 14,
+    marginHorizontal: 12,
+    padding: 16,
+  },
+  businessPerformanceDescription: {
+    color: "#6E6E73",
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 3,
+  },
+  businessPerformanceGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  businessPerformanceHeader: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 11,
+  },
+  businessPerformanceIcon: {
+    alignItems: "center",
+    backgroundColor: "#F3EEE6",
+    borderColor: "#DED5C8",
+    borderRadius: 13,
+    borderWidth: 1,
+    height: 42,
+    justifyContent: "center",
+    width: 42,
+  },
+  businessPerformanceLabel: {
+    color: "#6E6E73",
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 16,
+    marginTop: 3,
+  },
+  businessPerformanceMetric: {
+    backgroundColor: "#FFFFFF",
+    borderColor: "#E4DDD2",
+    borderRadius: 14,
+    borderWidth: 1,
+    flexBasis: "48.5%",
+    minHeight: 106,
+    padding: 12,
+  },
+  businessPerformanceTitle: {
+    color: "#111111",
+    fontSize: 17,
+    fontWeight: "900",
+    lineHeight: 21,
+  },
+  businessPerformanceValue: {
+    color: "#111111",
+    fontSize: 22,
+    fontWeight: "900",
+    lineHeight: 27,
+    marginTop: 8,
   },
   referralKitCard: {
     backgroundColor: "#FFFEFB",

@@ -514,6 +514,76 @@ create index if not exists analytics_events_zero_result_search_idx
 on public.analytics_events (city, category_slug, occurred_at desc)
 where event_type = 'search_zero_results';
 
+create or replace function public.get_owner_business_performance(
+  target_business_id uuid,
+  period_days integer default 30
+)
+returns table (
+  profile_views bigint,
+  unique_profile_viewers bigint,
+  contact_actions bigint,
+  referral_visits bigint,
+  new_followers bigint
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  requester uuid := auth.uid();
+  period_start timestamptz := now() - make_interval(
+    days => least(greatest(coalesce(period_days, 30), 1), 365)
+  );
+begin
+  if requester is null then
+    raise exception 'Please sign in to view business performance.'
+      using errcode = '42501';
+  end if;
+
+  if not exists (
+    select 1
+    from public.businesses
+    where id = target_business_id
+      and owner_id = requester
+      and status = 'published'
+  ) then
+    raise exception 'Business performance is unavailable for this account.'
+      using errcode = '42501';
+  end if;
+
+  return query
+  select
+    count(*) filter (
+      where analytics_events.event_type = 'business_profile_view'
+    )::bigint as profile_views,
+    count(distinct coalesce(
+      analytics_events.user_id::text,
+      analytics_events.anonymous_id,
+      analytics_events.session_id,
+      analytics_events.id::text
+    )) filter (
+      where analytics_events.event_type = 'business_profile_view'
+    )::bigint as unique_profile_viewers,
+    count(*) filter (
+      where analytics_events.event_type = 'contact_click'
+    )::bigint as contact_actions,
+    count(*) filter (
+      where analytics_events.event_type = 'business_profile_view'
+        and analytics_events.metadata ->> 'source' = 'business'
+    )::bigint as referral_visits,
+    (
+      select count(*)::bigint
+      from public.saved_businesses
+      where business_id = target_business_id
+        and created_at >= period_start
+    ) as new_followers
+  from public.analytics_events
+  where analytics_events.business_id = target_business_id
+    and analytics_events.occurred_at >= period_start;
+end;
+$$;
+
 create table if not exists public.media_kpi_snapshots (
   id uuid primary key default gen_random_uuid(),
   campaign_name text not null,
@@ -3025,6 +3095,9 @@ to authenticated
 with check (bucket_id = 'profile-avatars' and public.is_admin());
 
 grant execute on function public.get_business_claim_invite(text) to anon, authenticated;
+revoke all on function public.get_owner_business_performance(uuid, integer) from public;
+revoke execute on function public.get_owner_business_performance(uuid, integer) from anon;
+grant execute on function public.get_owner_business_performance(uuid, integer) to authenticated;
 grant execute on function public.claim_business_with_token(text) to authenticated;
 grant execute on function public.sync_owned_business_from_registration(uuid) to authenticated;
 grant execute on function public.get_public_business_owners(uuid[]) to anon, authenticated;

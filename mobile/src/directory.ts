@@ -117,6 +117,14 @@ type WeeklyTrendingBusinessScoreRow = {
   score: number | string | null;
 };
 
+export type BusinessOwnerPerformance = {
+  contactActions: number;
+  newFollowers: number;
+  profileViews: number;
+  referralVisits: number;
+  uniqueProfileViewers: number;
+};
+
 export type BusinessSearchMatch = {
   businessId: string;
   reason: "name" | "keyword" | "content" | "category" | "description" | "typo" | "match";
@@ -414,6 +422,35 @@ export async function fetchVerifiedOwnedBusiness(
   return data
     ? mapPublicBusiness(data as PublicBusinessRow, undefined, ownerId)
     : null;
+}
+
+export async function fetchOwnerBusinessPerformance(businessId: string) {
+  if (!isSupabaseConfigured) {
+    return null;
+  }
+
+  const { data, error } = await supabase.rpc("get_owner_business_performance", {
+    period_days: 30,
+    target_business_id: businessId,
+  });
+
+  if (error) {
+    throw error;
+  }
+
+  const metrics = data?.[0];
+
+  if (!metrics) {
+    return null;
+  }
+
+  return {
+    contactActions: Number(metrics.contact_actions ?? 0),
+    newFollowers: Number(metrics.new_followers ?? 0),
+    profileViews: Number(metrics.profile_views ?? 0),
+    referralVisits: Number(metrics.referral_visits ?? 0),
+    uniqueProfileViewers: Number(metrics.unique_profile_viewers ?? 0),
+  } satisfies BusinessOwnerPerformance;
 }
 
 export async function fetchOwnedBusinessContent(

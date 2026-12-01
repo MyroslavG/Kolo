@@ -1116,6 +1116,16 @@ export type Database = {
         Args: Record<string, never>;
         Returns: Database["public"]["Tables"]["business_conversations"]["Row"][];
       };
+      get_owner_business_performance: {
+        Args: { period_days?: number; target_business_id: string };
+        Returns: {
+          contact_actions: number;
+          new_followers: number;
+          profile_views: number;
+          referral_visits: number;
+          unique_profile_viewers: number;
+        }[];
+      };
       get_business_conversation_messages: {
         Args: {
           target_conversation_id: string;
