@@ -564,6 +564,7 @@ export type Database = {
           id: string;
           author_id: string;
           business_id: string | null;
+          post_kind: string;
           body: string;
           status: string;
           created_at: string;
@@ -573,6 +574,7 @@ export type Database = {
           id?: string;
           author_id: string;
           business_id?: string | null;
+          post_kind?: string;
           body: string;
           status?: string;
           created_at?: string;
@@ -582,6 +584,7 @@ export type Database = {
           id?: string;
           author_id?: string;
           business_id?: string | null;
+          post_kind?: string;
           body?: string;
           status?: string;
           created_at?: string;
@@ -613,6 +616,8 @@ export type Database = {
           post_id: string;
           author_id: string;
           body: string;
+          helpful_at: string | null;
+          helpful_by: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -621,6 +626,8 @@ export type Database = {
           post_id: string;
           author_id: string;
           body: string;
+          helpful_at?: string | null;
+          helpful_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -629,8 +636,40 @@ export type Database = {
           post_id?: string;
           author_id?: string;
           body?: string;
+          helpful_at?: string | null;
+          helpful_by?: string | null;
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      kolo_points_ledger: {
+        Row: {
+          id: string;
+          user_id: string;
+          source_comment_id: string | null;
+          request_post_id: string | null;
+          points: number;
+          reason: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          source_comment_id?: string | null;
+          request_post_id?: string | null;
+          points: number;
+          reason: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          source_comment_id?: string | null;
+          request_post_id?: string | null;
+          points?: number;
+          reason?: string;
+          created_at?: string;
         };
         Relationships: [];
       };
@@ -1039,8 +1078,15 @@ export type Database = {
         Args: {
           body: string;
           target_business_id?: string | null;
+          post_kind?: string;
         };
         Returns: string;
+      };
+      mark_feed_comment_helpful: {
+        Args: {
+          target_comment_id: string;
+        };
+        Returns: number;
       };
       update_feed_post: {
         Args: {

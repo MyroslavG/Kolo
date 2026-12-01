@@ -17,6 +17,7 @@ import {
   createFeedPost,
   deleteFeedComment,
   deleteFeedPost,
+  markFeedCommentHelpful,
   toggleFeedPostLike,
   updateFeedComment,
   updateFeedPost,
@@ -48,6 +49,14 @@ const text = {
     composerPlaceholder: "Напишіть коротке повідомлення...",
     postAs: "Опублікувати як",
     postAsMe: "Мій профіль",
+    postType: "Тип допису",
+    postTypePost: "Оновлення",
+    postTypeRequest: "Потрібна рекомендація",
+    requestHint: "Запити публікуються від вашого профілю. Позначте одну корисну відповідь, щоб подякувати автору 10 Kolo Points.",
+    requestBadge: "Потрібна рекомендація",
+    helpfulRecommendation: "Корисна рекомендація",
+    markHelpful: "Позначити корисною",
+    helpfulAward: "+10 Kolo Points",
     publish: "Опублікувати",
     signInTitle: "Увійдіть, щоб писати, лайкати й коментувати",
     signIn: "Увійти",
@@ -75,6 +84,14 @@ const text = {
     composerPlaceholder: "Write a short message...",
     postAs: "Post as",
     postAsMe: "My profile",
+    postType: "Post type",
+    postTypePost: "Update",
+    postTypeRequest: "Looking for help",
+    requestHint: "Requests post from your profile. Mark one helpful reply to thank its author with 10 Kolo Points.",
+    requestBadge: "Looking for help",
+    helpfulRecommendation: "Helpful recommendation",
+    markHelpful: "Mark helpful",
+    helpfulAward: "+10 Kolo Points",
     publish: "Publish",
     signInTitle: "Sign in to post, like, and comment",
     signIn: "Sign in",
@@ -158,26 +175,41 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
                 placeholder={labels.composerPlaceholder}
                 required
               />
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <label className="grid gap-1 text-sm font-bold text-muted-foreground sm:min-w-64">
-                  <span>{labels.postAs}</span>
-                  <select
-                    className="h-10 rounded-md border border-input bg-background px-3 text-sm font-bold text-foreground shadow-sm"
-                    name="businessId"
-                  >
-                    <option value="">{labels.postAsMe}</option>
-                    {ownedBusinesses.map((business) => (
-                      <option key={business.id} value={business.id}>
-                        {business.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-sm font-bold text-muted-foreground sm:min-w-52">
+                    <span>{labels.postType}</span>
+                    <select
+                      className="h-10 rounded-md border border-input bg-background px-3 text-sm font-bold text-foreground shadow-sm"
+                      name="postKind"
+                    >
+                      <option value="post">{labels.postTypePost}</option>
+                      <option value="request">{labels.postTypeRequest}</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm font-bold text-muted-foreground sm:min-w-52">
+                    <span>{labels.postAs}</span>
+                    <select
+                      className="h-10 rounded-md border border-input bg-background px-3 text-sm font-bold text-foreground shadow-sm"
+                      name="businessId"
+                    >
+                      <option value="">{labels.postAsMe}</option>
+                      {ownedBusinesses.map((business) => (
+                        <option key={business.id} value={business.id}>
+                          {business.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <Button type="submit">
                   <SendHorizontal className="h-4 w-4" />
                   {labels.publish}
                 </Button>
               </div>
+              <p className="text-xs font-semibold text-muted-foreground">
+                {labels.requestHint}
+              </p>
             </form>
           </CardContent>
         </Card>
@@ -247,6 +279,10 @@ function FeedPostCard({
     labels.user;
   const avatarUrl = post.business?.logo_url || post.author?.author_avatar_url;
   const isOwnPost = post.author_id === userId;
+  const isHelpRequest = post.post_kind === "request";
+  const hasHelpfulRecommendation = post.comments.some(
+    (comment) => Boolean(comment.helpful_at),
+  );
 
   return (
     <Card className="overflow-hidden border-border bg-card shadow-sm">
@@ -288,6 +324,13 @@ function FeedPostCard({
             </p>
           </div>
         </div>
+
+        {isHelpRequest ? (
+          <Badge className="w-fit" variant="accent">
+            <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+            {labels.requestBadge}
+          </Badge>
+        ) : null}
 
         <FeedPostBody body={post.body} />
 
@@ -351,7 +394,16 @@ function FeedPostCard({
 
         {post.comments.length ? (
           <div className="grid gap-3">
-            {post.comments.map((comment) => (
+            {post.comments.map((comment) => {
+              const canMarkHelpful =
+                canInteract &&
+                isOwnPost &&
+                isHelpRequest &&
+                comment.author_id !== userId &&
+                !hasHelpfulRecommendation &&
+                !comment.helpful_at;
+
+              return (
               <div
                 className="rounded-md border bg-background px-3 py-2 text-sm"
                 key={comment.id}
@@ -367,6 +419,21 @@ function FeedPostCard({
                 <p className="mt-1 whitespace-pre-wrap leading-6 text-muted-foreground">
                   {comment.body}
                 </p>
+                {comment.helpful_at ? (
+                  <Badge className="mt-3" variant="green">
+                    <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                    {labels.helpfulRecommendation} · {labels.helpfulAward}
+                  </Badge>
+                ) : null}
+                {canMarkHelpful ? (
+                  <form action={markFeedCommentHelpful} className="mt-3">
+                    <input type="hidden" name="commentId" value={comment.id} />
+                    <Button size="sm" type="submit" variant="secondary">
+                      <Sparkles className="h-4 w-4" />
+                      {labels.markHelpful}
+                    </Button>
+                  </form>
+                ) : null}
                 {comment.author_id === userId ? (
                   <div className="mt-3 flex flex-wrap items-start gap-2">
                     <details className="min-w-0 flex-1 rounded-md border bg-card p-2">
@@ -395,7 +462,8 @@ function FeedPostCard({
                   </div>
                 ) : null}
               </div>
-            ))}
+              );
+            })}
           </div>
         ) : null}
 

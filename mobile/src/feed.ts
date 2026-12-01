@@ -4,6 +4,7 @@ type FeedPostRow = {
   id: string;
   author_id: string;
   business_id: string | null;
+  post_kind: "post" | "request";
   body: string;
   status: string;
   created_at: string;
@@ -15,6 +16,8 @@ type FeedCommentRow = {
   post_id: string;
   author_id: string;
   body: string;
+  helpful_at: string | null;
+  helpful_by: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -166,19 +169,34 @@ export async function fetchMobileFeedPosts() {
 export async function createMobileFeedPost({
   body,
   businessId,
+  postKind = "post",
 }: {
   authorId: string;
   body: string;
   businessId?: string | null;
+  postKind?: "post" | "request";
 }) {
   const { error } = await supabase.rpc("create_feed_post", {
     body: body.trim(),
-    target_business_id: businessId || null,
+    post_kind: postKind,
+    target_business_id: postKind === "request" ? null : businessId || null,
   });
 
   if (error) {
     throw error;
   }
+}
+
+export async function markMobileFeedCommentHelpful(commentId: string) {
+  const { data, error } = await supabase.rpc("mark_feed_comment_helpful", {
+    target_comment_id: commentId,
+  });
+
+  if (error) {
+    throw error;
+  }
+
+  return Number(data ?? 10);
 }
 
 export async function toggleMobileFeedLike({

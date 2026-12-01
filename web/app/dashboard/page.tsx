@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Clock3,
   LockKeyhole,
+  Sparkles,
   UserRound,
 } from "lucide-react";
 
@@ -40,6 +41,10 @@ type BusinessContentRow =
   Database["public"]["Tables"]["business_content_items"]["Row"];
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 type SavedSearch = Database["public"]["Tables"]["saved_searches"]["Row"];
+type KoloPointsEntry = Pick<
+  Database["public"]["Tables"]["kolo_points_ledger"]["Row"],
+  "created_at" | "id" | "points" | "reason"
+>;
 type OwnerBusinessPerformance =
   Database["public"]["Functions"]["get_owner_business_performance"]["Returns"][number];
 
@@ -71,6 +76,14 @@ const text = {
     savedTitle: "Підписки",
     savedIntro: "Бізнеси, за якими ви стежите, щоб швидко повернутися до них.",
     savedEmpty: "Поки що немає бізнесів, за якими ви стежите.",
+    koloPointsTitle: "Kolo Points",
+    koloPointsIntro:
+      "Ви отримуєте 10 Kolo Points, коли людина позначає вашу рекомендацію корисною.",
+    koloPointsBalance: "Ваш баланс",
+    koloPointsRecent: "Останні нарахування",
+    koloPointsEmpty:
+      "Коли хтось позначить вашу рекомендацію корисною, тут з’являться ваші перші Kolo Points.",
+    helpfulRecommendation: "Корисна рекомендація",
   },
   en: {
     kicker: "Dashboard",
@@ -92,6 +105,14 @@ const text = {
     savedTitle: "Following",
     savedIntro: "Businesses you follow so you can return to them quickly.",
     savedEmpty: "You are not following any businesses yet.",
+    koloPointsTitle: "Kolo Points",
+    koloPointsIntro:
+      "Earn 10 Kolo Points whenever someone marks your recommendation as helpful.",
+    koloPointsBalance: "Your balance",
+    koloPointsRecent: "Recent awards",
+    koloPointsEmpty:
+      "When someone marks your recommendation as helpful, your first Kolo Points will appear here.",
+    helpfulRecommendation: "Helpful recommendation",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -112,6 +133,8 @@ export default async function DashboardPage() {
   let profile: ProfileRow | null = null;
   let savedBusinesses: Business[] = [];
   let savedSearches: SavedSearch[] = [];
+  let koloPointsEntries: KoloPointsEntry[] = [];
+  let koloPointsTotal = 0;
   let errorMessage = "";
 
   if (isSupabaseConfigured() && user) {
@@ -121,6 +144,7 @@ export default async function DashboardPage() {
       { data, error },
       savedDirectoryBusinesses,
       { data: savedSearchRows },
+      { count: koloPointsCount, data: koloPointsRows },
     ] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
       supabase
@@ -134,12 +158,20 @@ export default async function DashboardPage() {
         .select("*")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false }),
+      supabase
+        .from("kolo_points_ledger")
+        .select("id, points, reason, created_at", { count: "exact" })
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(5),
     ]);
 
     profile = profileData ?? null;
     registrations = data ?? [];
     savedBusinesses = savedDirectoryBusinesses;
     savedSearches = savedSearchRows ?? [];
+    koloPointsEntries = koloPointsRows ?? [];
+    koloPointsTotal = (koloPointsCount ?? 0) * 10;
     errorMessage = error?.message ?? "";
 
     if (registrations.length > 0) {
@@ -258,6 +290,12 @@ export default async function DashboardPage() {
         <EmptyState icon={<ClipboardList />} title={errorMessage} />
       ) : (
         <div className="grid gap-8">
+          <KoloPointsSection
+            entries={koloPointsEntries}
+            labels={labels}
+            locale={locale}
+            total={koloPointsTotal}
+          />
           {registrations.length === 0 ? (
             <EmptyState icon={<ClipboardList />} title={labels.empty} />
           ) : (
@@ -295,6 +333,72 @@ export default async function DashboardPage() {
       )}
     </section>
   );
+}
+
+function KoloPointsSection({
+  entries,
+  labels,
+  locale,
+  total,
+}: {
+  entries: KoloPointsEntry[];
+  labels: Record<string, string>;
+  locale: Locale;
+  total: number;
+}) {
+  return (
+    <section className="grid gap-4">
+      <div>
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-5 w-5 text-primary" />
+          <h2 className="text-2xl font-black tracking-normal">
+            {labels.koloPointsTitle}
+          </h2>
+        </div>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+          {labels.koloPointsIntro}
+        </p>
+      </div>
+      <Card className="border-primary/20 bg-primary/[0.045] shadow-sm">
+        <CardContent className="grid gap-5 p-5 md:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] md:items-center md:p-6">
+          <div>
+            <p className="text-sm font-bold text-muted-foreground">
+              {labels.koloPointsBalance}
+            </p>
+            <p className="mt-1 text-5xl font-black tracking-tight text-primary">
+              {total}
+            </p>
+          </div>
+          <div className="grid gap-2">
+            <p className="text-sm font-black">{labels.koloPointsRecent}</p>
+            {entries.length ? (
+              entries.map((entry) => (
+                <div
+                  className="flex items-center justify-between gap-3 rounded-md border bg-background px-3 py-2 text-sm"
+                  key={entry.id}
+                >
+                  <span className="font-bold">{labels.helpfulRecommendation}</span>
+                  <span className="shrink-0 text-xs font-black text-primary">
+                    +{entry.points} · {formatPointsDate(entry.created_at, locale)}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm leading-6 text-muted-foreground">
+                {labels.koloPointsEmpty}
+              </p>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
+function formatPointsDate(value: string, locale: Locale) {
+  return new Intl.DateTimeFormat(locale === "uk" ? "uk-CA" : "en-CA", {
+    dateStyle: "medium",
+  }).format(new Date(value));
 }
 
 function SavedBusinessesSection({

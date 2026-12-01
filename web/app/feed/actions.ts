@@ -9,6 +9,10 @@ import { createClient } from "@/lib/supabase/server";
 export async function createFeedPost(formData: FormData) {
   const body = String(formData.get("body") ?? "").trim();
   const businessId = String(formData.get("businessId") ?? "").trim();
+  const postKind =
+    String(formData.get("postKind") ?? "post").trim() === "request"
+      ? "request"
+      : "post";
 
   if (!body || body.length > 2000) {
     redirect("/feed?error=post");
@@ -29,11 +33,40 @@ export async function createFeedPost(formData: FormData) {
 
   const { error } = await supabase.rpc("create_feed_post", {
     body,
-    target_business_id: businessId || null,
+    post_kind: postKind,
+    target_business_id: postKind === "request" ? null : businessId || null,
   });
 
   if (error) {
     redirect("/feed?error=post");
+  }
+
+  revalidatePath("/feed");
+  redirect("/feed");
+}
+
+export async function markFeedCommentHelpful(formData: FormData) {
+  const commentId = String(formData.get("commentId") ?? "").trim();
+
+  if (!commentId || !isSupabaseConfigured()) {
+    redirect("/feed?error=comment");
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/dashboard?next=/feed");
+  }
+
+  const { error } = await supabase.rpc("mark_feed_comment_helpful", {
+    target_comment_id: commentId,
+  });
+
+  if (error) {
+    redirect("/feed?error=comment");
   }
 
   revalidatePath("/feed");

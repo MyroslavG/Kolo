@@ -148,11 +148,17 @@ import {
   deleteMobileFeedComment,
   deleteMobileFeedPost,
   fetchMobileFeedPosts,
+  markMobileFeedCommentHelpful,
   toggleMobileFeedLike,
   updateMobileFeedComment,
   updateMobileFeedPost,
   type MobileFeedPost,
 } from "./src/feed";
+import {
+  emptyMobileKoloPoints,
+  fetchMobileKoloPoints,
+  type MobileKoloPoints,
+} from "./src/kolo-points";
 import {
   createBusinessContentItem,
   createBusinessRegistration,
@@ -453,6 +459,15 @@ const copy = {
     feedPostAs: "Опублікувати як",
     feedPostAsBusiness: "Як бізнес",
     feedPostAsMe: "Як мій профіль",
+    feedPostType: "Тип допису",
+    feedPostTypePost: "Оновлення",
+    feedPostTypeRequest: "Потрібна рекомендація",
+    feedRequestHint:
+      "Позначте одну корисну відповідь, щоб автор отримав 10 Kolo Points.",
+    feedRequestBadge: "Потрібна рекомендація",
+    feedHelpfulRecommendation: "Корисна рекомендація",
+    feedMarkHelpful: "Позначити корисною",
+    feedHelpfulAward: "+10 Kolo Points",
     feedPostPlaceholder: "Напишіть коротке повідомлення...",
     feedPublish: "Опублікувати",
     officialEvent: "Подія",
@@ -557,6 +572,14 @@ const copy = {
     profileNameRequired: "Введіть ім'я.",
     profilePreview: "Так профіль бачать люди",
     profileIntro: "Особистий профіль, контактні дані та налаштування додатку.",
+    koloPoints: "Kolo Points",
+    koloPointsIntro:
+      "Отримуйте 10 Kolo Points, коли людина позначає вашу рекомендацію корисною.",
+    koloPointsBalance: "Ваш баланс",
+    koloPointsRecent: "Останні нарахування",
+    koloPointsEmpty:
+      "Коли хтось позначить вашу рекомендацію корисною, тут з’являться ваші перші Kolo Points.",
+    helpfulRecommendation: "Корисна рекомендація",
     popularCategories: "Популярні категорії",
     price: "Ціна",
     pricePlaceholder: "$100",
@@ -792,6 +815,15 @@ const copy = {
     feedPostAs: "Post as",
     feedPostAsBusiness: "As business",
     feedPostAsMe: "As my profile",
+    feedPostType: "Post type",
+    feedPostTypePost: "Update",
+    feedPostTypeRequest: "Looking for help",
+    feedRequestHint:
+      "Mark one helpful reply so its author receives 10 Kolo Points.",
+    feedRequestBadge: "Looking for help",
+    feedHelpfulRecommendation: "Helpful recommendation",
+    feedMarkHelpful: "Mark helpful",
+    feedHelpfulAward: "+10 Kolo Points",
     feedPostPlaceholder: "Write a short message...",
     feedPublish: "Publish",
     officialEvent: "Event",
@@ -896,6 +928,14 @@ const copy = {
     profileNameRequired: "Enter your name.",
     profilePreview: "This is how people see the profile",
     profileIntro: "Personal profile, contact details, and app settings.",
+    koloPoints: "Kolo Points",
+    koloPointsIntro:
+      "Earn 10 Kolo Points whenever someone marks your recommendation as helpful.",
+    koloPointsBalance: "Your balance",
+    koloPointsRecent: "Recent awards",
+    koloPointsEmpty:
+      "When someone marks your recommendation as helpful, your first Kolo Points will appear here.",
+    helpfulRecommendation: "Helpful recommendation",
     popularCategories: "Popular categories",
     price: "Price",
     pricePlaceholder: "from $100 or free",
@@ -1400,6 +1440,11 @@ function KoloApp() {
     Record<string, string>
   >({});
   const [feedPostAsBusiness, setFeedPostAsBusiness] = useState(false);
+  const [feedPostKind, setFeedPostKind] = useState<"post" | "request">("post");
+  const [koloPoints, setKoloPoints] = useState<MobileKoloPoints>(
+    emptyMobileKoloPoints,
+  );
+  const [isKoloPointsLoading, setIsKoloPointsLoading] = useState(false);
   const [isFeedLoading, setIsFeedLoading] = useState(false);
   const [isFeedSubmitting, setIsFeedSubmitting] = useState(false);
   const [feedRefreshKey, setFeedRefreshKey] = useState(0);
@@ -1719,6 +1764,47 @@ function KoloApp() {
     }
 
     void loadProfile();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [session?.user.id]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    if (!isSupabaseConfigured || !session?.user.id) {
+      setKoloPoints(emptyMobileKoloPoints);
+      setIsKoloPointsLoading(false);
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    const userId = session.user.id;
+
+    async function loadKoloPoints() {
+      try {
+        setIsKoloPointsLoading(true);
+        const points = await fetchMobileKoloPoints(userId);
+
+        if (isMounted) {
+          setKoloPoints(points);
+        }
+      } catch (error) {
+        console.error("[kolo:mobile-points]", error);
+
+        if (isMounted) {
+          setKoloPoints(emptyMobileKoloPoints);
+        }
+      } finally {
+        if (isMounted) {
+          setIsKoloPointsLoading(false);
+        }
+      }
+    }
+
+    void loadKoloPoints();
 
     return () => {
       isMounted = false;
@@ -3374,11 +3460,13 @@ function KoloApp() {
         authorId: session.user.id,
         body,
         businessId:
-          feedPostAsBusiness && feedPostingBusiness
+          feedPostKind === "post" && feedPostAsBusiness && feedPostingBusiness
             ? feedPostingBusiness.id
             : null,
+        postKind: feedPostKind,
       });
       setFeedDraft("");
+      setFeedPostKind("post");
       setFeedRefreshKey((value) => value + 1);
       return true;
     } catch (error) {
@@ -3552,6 +3640,8 @@ function KoloApp() {
       author_id: session.user.id,
       body,
       created_at: createdAt,
+      helpful_at: null,
+      helpful_by: null,
       id: temporaryCommentId,
       post_id: post.id,
       updated_at: createdAt,
@@ -3664,6 +3754,48 @@ function KoloApp() {
         })),
       );
       console.error("[kolo:mobile-feed-comment-update]", error);
+      Alert.alert(labels.feed, getErrorMessage(error));
+    }
+  }
+
+  async function handleMarkFeedCommentHelpful(
+    post: MobileFeedPost,
+    comment: MobileFeedPost["comments"][number],
+  ) {
+    if (
+      !session?.user.id ||
+      post.author_id !== session.user.id ||
+      post.post_kind !== "request" ||
+      comment.author_id === session.user.id ||
+      comment.helpful_at
+    ) {
+      return;
+    }
+
+    try {
+      await markMobileFeedCommentHelpful(comment.id);
+      const markedAt = new Date().toISOString();
+
+      setFeedPosts((currentPosts) =>
+        currentPosts.map((feedPost) =>
+          feedPost.id === post.id
+            ? {
+                ...feedPost,
+                comments: feedPost.comments.map((postComment) =>
+                  postComment.id === comment.id
+                    ? {
+                        ...postComment,
+                        helpful_at: markedAt,
+                        helpful_by: session.user.id,
+                      }
+                    : postComment,
+                ),
+              }
+            : feedPost,
+        ),
+      );
+    } catch (error) {
+      console.error("[kolo:mobile-feed-helpful]", error);
       Alert.alert(labels.feed, getErrorMessage(error));
     }
   }
@@ -4528,6 +4660,7 @@ function KoloApp() {
                 openMessagesInbox("feed");
               }}
               onPostAsBusinessChange={setFeedPostAsBusiness}
+              onPostKindChange={setFeedPostKind}
               onRequireSignIn={() => {
                 setActiveProfilePanel("account");
                 setActiveTab("profile");
@@ -4537,6 +4670,7 @@ function KoloApp() {
               onUpdatePost={handleUpdateFeedPost}
               ownedBusiness={feedPostingBusiness}
               postAsBusiness={feedPostAsBusiness}
+              postKind={feedPostKind}
               posts={feedPosts}
               session={session}
               setDraft={setFeedDraft}
@@ -4619,11 +4753,13 @@ function KoloApp() {
               referralBusiness={verifiedOwnedBusiness}
               contentItems={ownedContentItems}
               isDarkMode={isDarkMode}
+              isKoloPointsLoading={isKoloPointsLoading}
               isAppleSignInAvailable={isAppleSignInAvailable}
               isAuthBusy={isAuthBusy}
               isPushNotificationBusy={isPushNotificationBusy}
               isSupabaseConfigured={isSupabaseConfigured}
               labels={labels}
+              koloPoints={koloPoints}
               locale={locale}
               onAppleSignIn={handleAppleSignIn}
               onCreateContent={handleBusinessContentCreate}
@@ -4755,6 +4891,11 @@ function KoloApp() {
           }
         }}
         onDeleteComment={handleDeleteFeedComment}
+        onMarkHelpful={(comment) => {
+          if (selectedFeedPost) {
+            void handleMarkFeedCommentHelpful(selectedFeedPost, comment);
+          }
+        }}
         onOpenPostBusiness={
           selectedFeedPost?.business_id || selectedFeedPost?.business
             ? () => {
@@ -9934,12 +10075,14 @@ function FeedScreen({
   onOpenPostBusiness,
   onOpenMessages,
   onPostAsBusinessChange,
+  onPostKindChange,
   onRequireSignIn,
   onToggleLike,
   onUpdateComment,
   onUpdatePost,
   ownedBusiness,
   postAsBusiness,
+  postKind,
   posts,
   session,
   setDraft,
@@ -9962,6 +10105,7 @@ function FeedScreen({
   onOpenPostBusiness: (post: MobileFeedPost) => void;
   onOpenMessages: () => void;
   onPostAsBusinessChange: (value: boolean) => void;
+  onPostKindChange: (value: "post" | "request") => void;
   onRequireSignIn: () => void;
   onToggleLike: (post: MobileFeedPost) => Promise<void> | void;
   onUpdateComment: (
@@ -9971,6 +10115,7 @@ function FeedScreen({
   onUpdatePost: (post: MobileFeedPost, body: string) => Promise<void> | void;
   ownedBusiness: Business | null;
   postAsBusiness: boolean;
+  postKind: "post" | "request";
   posts: MobileFeedPost[];
   session: Session | null;
   setDraft: (value: string) => void;
@@ -10093,8 +10238,10 @@ function FeedScreen({
         onClose={() => setIsComposerOpen(false)}
         onCreatePost={submitFeedPost}
         onPostAsBusinessChange={onPostAsBusinessChange}
+        onPostKindChange={onPostKindChange}
         ownedBusiness={ownedBusiness}
         postAsBusiness={postAsBusiness}
+        postKind={postKind}
         setDraft={setDraft}
       />
     </View>
@@ -10110,8 +10257,10 @@ function FeedComposerModal({
   onClose,
   onCreatePost,
   onPostAsBusinessChange,
+  onPostKindChange,
   ownedBusiness,
   postAsBusiness,
+  postKind,
   setDraft,
 }: {
   draft: string;
@@ -10122,8 +10271,10 @@ function FeedComposerModal({
   onClose: () => void;
   onCreatePost: () => Promise<void> | void;
   onPostAsBusinessChange: (value: boolean) => void;
+  onPostKindChange: (value: "post" | "request") => void;
   ownedBusiness: Business | null;
   postAsBusiness: boolean;
+  postKind: "post" | "request";
   setDraft: (value: string) => void;
 }) {
   return (
@@ -10183,7 +10334,32 @@ function FeedComposerModal({
               ]}
               value={draft}
             />
-            {ownedBusiness ? (
+            <View style={[styles.settingsRow, isDarkMode ? styles.darkSettingRow : null]}>
+              <View style={styles.flex}>
+                <Text style={[styles.switchLabel, isDarkMode ? styles.darkText : null]}>
+                  {labels.feedPostType}
+                </Text>
+                <Text style={[styles.settingMeta, isDarkMode ? styles.darkMutedText : null]}>
+                  {postKind === "request"
+                    ? labels.feedPostTypeRequest
+                    : labels.feedPostTypePost}
+                </Text>
+              </View>
+              <Switch
+                onValueChange={(isRequest) =>
+                  onPostKindChange(isRequest ? "request" : "post")
+                }
+                thumbColor={postKind === "request" ? "#FFFFFF" : "#111111"}
+                trackColor={{ false: "#E5E5EA", true: "#6E6E73" }}
+                value={postKind === "request"}
+              />
+            </View>
+            {postKind === "request" ? (
+              <Text style={[styles.settingMeta, isDarkMode ? styles.darkMutedText : null]}>
+                {labels.feedRequestHint}
+              </Text>
+            ) : null}
+            {ownedBusiness && postKind === "post" ? (
               <View style={[styles.settingsRow, isDarkMode ? styles.darkSettingRow : null]}>
                 <View>
                   <Text style={[styles.switchLabel, isDarkMode ? styles.darkText : null]}>
@@ -10382,6 +10558,14 @@ function FeedPostCard({
           </View>
         ) : null}
       </View>
+
+      {post.post_kind === "request" ? (
+        <View style={[styles.feedRequestBadge, isDarkMode ? styles.darkBadge : null]}>
+          <Text style={[styles.feedRequestBadgeText, isDarkMode ? styles.darkText : null]}>
+            {labels.feedRequestBadge}
+          </Text>
+        </View>
+      ) : null}
 
       {isEditingPost ? (
         <View style={styles.feedCommentEditBox}>
@@ -10708,6 +10892,7 @@ function FeedPostModal({
   onCommentDraftChange,
   onCreateComment,
   onDeleteComment,
+  onMarkHelpful,
   onOpenPostBusiness,
   onRequireSignIn,
   onUpdateComment,
@@ -10722,6 +10907,7 @@ function FeedPostModal({
   onCommentDraftChange: (value: string) => void;
   onCreateComment: () => Promise<void> | void;
   onDeleteComment: (comment: MobileFeedPost["comments"][number]) => void;
+  onMarkHelpful: (comment: MobileFeedPost["comments"][number]) => void;
   onOpenPostBusiness?: () => void;
   onRequireSignIn: () => void;
   onUpdateComment: (
@@ -10751,6 +10937,13 @@ function FeedPostModal({
     setEditingCommentId(null);
     setEditingCommentDraft("");
   }
+
+  const hasHelpfulRecommendation = Boolean(
+    post?.comments.some((comment) => comment.helpful_at),
+  );
+  const isRequestAuthor = Boolean(
+    post && post.post_kind === "request" && session?.user.id === post.author_id,
+  );
 
   return (
     <Modal
@@ -10887,6 +11080,23 @@ function FeedPostModal({
                     <Text style={[styles.feedBody, isDarkMode ? styles.darkText : null]}>
                       {post.body}
                     </Text>
+                    {post.post_kind === "request" ? (
+                      <View
+                        style={[
+                          styles.feedRequestBadge,
+                          isDarkMode ? styles.darkBadge : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.feedRequestBadgeText,
+                            isDarkMode ? styles.darkText : null,
+                          ]}
+                        >
+                          {labels.feedRequestBadge}
+                        </Text>
+                      </View>
+                    ) : null}
                     <View style={styles.feedActions}>
                       <View
                         style={[
@@ -11104,6 +11314,45 @@ function FeedPostModal({
                                   {comment.body}
                                 </Text>
                               )}
+                              {comment.helpful_at ? (
+                                <View
+                                  style={[
+                                    styles.feedHelpfulBadge,
+                                    isDarkMode ? styles.darkBadge : null,
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.feedHelpfulBadgeText,
+                                      isDarkMode ? styles.darkText : null,
+                                    ]}
+                                  >
+                                    {labels.feedHelpfulRecommendation} · {labels.feedHelpfulAward}
+                                  </Text>
+                                </View>
+                              ) : null}
+                              {isRequestAuthor &&
+                              !hasHelpfulRecommendation &&
+                              !isOwnComment ? (
+                                <Pressable
+                                  accessibilityLabel={labels.feedMarkHelpful}
+                                  accessibilityRole="button"
+                                  onPress={() => onMarkHelpful(comment)}
+                                  style={[
+                                    styles.feedHelpfulButton,
+                                    isDarkMode ? styles.darkIconBox : null,
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.feedHelpfulButtonText,
+                                      isDarkMode ? styles.darkText : null,
+                                    ]}
+                                  >
+                                    {labels.feedMarkHelpful}
+                                  </Text>
+                                </Pressable>
+                              ) : null}
                             </View>
                           </View>
                         );
@@ -11642,11 +11891,13 @@ function ProfileScreen({
   businessPerformance,
   contentItems,
   isDarkMode,
+  isKoloPointsLoading,
   isAppleSignInAvailable,
   isAuthBusy,
   isPushNotificationBusy,
   isSupabaseConfigured,
   labels,
+  koloPoints,
   locale,
   onAppleSignIn,
   onBusinessPress,
@@ -11683,11 +11934,13 @@ function ProfileScreen({
   businessPerformance: BusinessOwnerPerformance | null;
   contentItems: BusinessContentItem[];
   isDarkMode: boolean;
+  isKoloPointsLoading: boolean;
   isAppleSignInAvailable: boolean;
   isAuthBusy: boolean;
   isPushNotificationBusy: boolean;
   isSupabaseConfigured: boolean;
   labels: Record<string, string>;
+  koloPoints: MobileKoloPoints;
   locale: Locale;
   onAppleSignIn: () => Promise<void>;
   onBusinessPress: (business: Business) => void;
@@ -11930,6 +12183,15 @@ function ProfileScreen({
         <Text style={[styles.successText, isDarkMode ? styles.darkAlertText : null]}>
           {profileSaveMessage}
         </Text>
+      ) : null}
+
+      {session ? (
+        <KoloPointsCard
+          isDarkMode={isDarkMode}
+          isLoading={isKoloPointsLoading}
+          labels={labels}
+          points={koloPoints}
+        />
       ) : null}
 
       {session && isEditingPersonalProfile ? (
@@ -12364,6 +12626,72 @@ function ProfileScreen({
         />
       </View>
     </KeyboardAwareScreen>
+  );
+}
+
+function KoloPointsCard({
+  isDarkMode,
+  isLoading,
+  labels,
+  points,
+}: {
+  isDarkMode: boolean;
+  isLoading: boolean;
+  labels: Record<string, string>;
+  points: MobileKoloPoints;
+}) {
+  return (
+    <View style={[styles.card, styles.koloPointsCard, isDarkMode ? styles.darkCard : null]}>
+      <View style={styles.koloPointsHeader}>
+        <View style={[styles.koloPointsIcon, isDarkMode ? styles.darkIconBox : null]}>
+          <Sparkles color={isDarkMode ? "#E5E5EA" : "#111111"} size={20} strokeWidth={2.6} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
+            {labels.koloPoints}
+          </Text>
+          <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
+            {labels.koloPointsIntro}
+          </Text>
+        </View>
+      </View>
+      <View style={[styles.koloPointsBalance, isDarkMode ? styles.darkSettingRow : null]}>
+        <Text style={[styles.settingMeta, isDarkMode ? styles.darkMutedText : null]}>
+          {labels.koloPointsBalance}
+        </Text>
+        <Text style={[styles.koloPointsTotal, isDarkMode ? styles.darkText : null]}>
+          {points.total}
+        </Text>
+      </View>
+      <View style={styles.koloPointsActivityList}>
+        <Text style={[styles.koloPointsActivityTitle, isDarkMode ? styles.darkText : null]}>
+          {labels.koloPointsRecent}
+        </Text>
+        {isLoading ? (
+          <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
+            {labels.loading}
+          </Text>
+        ) : points.activities.length ? (
+          points.activities.map((activity) => (
+            <View
+              key={activity.id}
+              style={[styles.koloPointsActivityRow, isDarkMode ? styles.darkSettingRow : null]}
+            >
+              <Text style={[styles.koloPointsActivityLabel, isDarkMode ? styles.darkText : null]}>
+                {labels.helpfulRecommendation}
+              </Text>
+              <Text style={[styles.koloPointsActivityValue, isDarkMode ? styles.darkText : null]}>
+                +{activity.points} · {formatMobileMessageDate(activity.createdAt)}
+              </Text>
+            </View>
+          ))
+        ) : (
+          <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
+            {labels.koloPointsEmpty}
+          </Text>
+        )}
+      </View>
+    </View>
   );
 }
 
@@ -17078,6 +17406,50 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 2,
   },
+  feedHelpfulBadge: {
+    alignSelf: "flex-start",
+    backgroundColor: "#E8F5EE",
+    borderColor: "#9DDBC0",
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  feedHelpfulBadgeText: {
+    color: "#176B43",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  feedHelpfulButton: {
+    alignSelf: "flex-start",
+    backgroundColor: "#FFFFFF",
+    borderColor: "#111111",
+    borderRadius: 999,
+    borderWidth: 1,
+    marginTop: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  feedHelpfulButtonText: {
+    color: "#111111",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  feedRequestBadge: {
+    alignSelf: "flex-start",
+    backgroundColor: "#FFF3D6",
+    borderColor: "#E6B762",
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  feedRequestBadgeText: {
+    color: "#805A12",
+    fontSize: 12,
+    fontWeight: "900",
+  },
   feedFloatingButton: {
     alignItems: "center",
     alignSelf: "center",
@@ -20196,6 +20568,73 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     height: 68,
     width: 68,
+  },
+  koloPointsActivityLabel: {
+    color: "#111111",
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  koloPointsActivityList: {
+    gap: 8,
+  },
+  koloPointsActivityRow: {
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderColor: "#E4DDD2",
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 10,
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  koloPointsActivityTitle: {
+    color: "#111111",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  koloPointsActivityValue: {
+    color: "#357D77",
+    flexShrink: 0,
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  koloPointsBalance: {
+    alignItems: "center",
+    backgroundColor: "#F3EEE6",
+    borderColor: "#DED5C8",
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  koloPointsCard: {
+    gap: 14,
+  },
+  koloPointsHeader: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 11,
+  },
+  koloPointsIcon: {
+    alignItems: "center",
+    backgroundColor: "#F3EEE6",
+    borderColor: "#DED5C8",
+    borderRadius: 13,
+    borderWidth: 1,
+    height: 42,
+    justifyContent: "center",
+    width: 42,
+  },
+  koloPointsTotal: {
+    color: "#111111",
+    fontSize: 32,
+    fontWeight: "900",
+    lineHeight: 38,
   },
   resultCount: {
     backgroundColor: "#6E6E73",
