@@ -307,10 +307,6 @@ on public.feed_post_comments (post_id, created_at asc);
 create index if not exists feed_post_comments_author_idx
 on public.feed_post_comments (author_id, created_at desc);
 
-create unique index if not exists feed_post_comments_one_helpful_per_post_idx
-on public.feed_post_comments (post_id)
-where helpful_at is not null;
-
 create table if not exists public.kolo_points_ledger (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,

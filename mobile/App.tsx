@@ -463,7 +463,7 @@ const copy = {
     feedPostTypePost: "Оновлення",
     feedPostTypeRequest: "Потрібна рекомендація",
     feedRequestHint:
-      "Позначте одну корисну відповідь, щоб автор отримав 10 Kolo Points.",
+      "Позначайте корисні відповіді, щоб кожен автор отримав 10 Kolo Points.",
     feedRequestBadge: "Потрібна рекомендація",
     feedHelpfulRecommendation: "Корисна рекомендація",
     feedMarkHelpful: "Позначити корисною",
@@ -819,7 +819,7 @@ const copy = {
     feedPostTypePost: "Update",
     feedPostTypeRequest: "Looking for help",
     feedRequestHint:
-      "Mark one helpful reply so its author receives 10 Kolo Points.",
+      "Mark helpful replies so each author receives 10 Kolo Points.",
     feedRequestBadge: "Looking for help",
     feedHelpfulRecommendation: "Helpful recommendation",
     feedMarkHelpful: "Mark helpful",
@@ -10938,9 +10938,6 @@ function FeedPostModal({
     setEditingCommentDraft("");
   }
 
-  const hasHelpfulRecommendation = Boolean(
-    post?.comments.some((comment) => comment.helpful_at),
-  );
   const isRequestAuthor = Boolean(
     post && post.post_kind === "request" && session?.user.id === post.author_id,
   );
@@ -11332,7 +11329,6 @@ function FeedPostModal({
                                 </View>
                               ) : null}
                               {isRequestAuthor &&
-                              !hasHelpfulRecommendation &&
                               !isOwnComment ? (
                                 <Pressable
                                   accessibilityLabel={labels.feedMarkHelpful}

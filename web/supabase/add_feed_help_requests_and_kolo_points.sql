@@ -1,5 +1,5 @@
 -- Looking-for-help posts award reputation points only after the requester
--- confirms that one community recommendation was helpful.
+-- confirms that a community recommendation was helpful.
 
 alter table public.feed_posts
   add column if not exists post_kind text;
@@ -25,10 +25,6 @@ on public.feed_posts (post_kind, status, created_at desc);
 alter table public.feed_post_comments
   add column if not exists helpful_at timestamptz,
   add column if not exists helpful_by uuid references auth.users(id) on delete set null;
-
-create unique index if not exists feed_post_comments_one_helpful_per_post_idx
-on public.feed_post_comments (post_id)
-where helpful_at is not null;
 
 create table if not exists public.kolo_points_ledger (
   id uuid primary key default gen_random_uuid(),

@@ -52,7 +52,7 @@ const text = {
     postType: "Тип допису",
     postTypePost: "Оновлення",
     postTypeRequest: "Потрібна рекомендація",
-    requestHint: "Запити публікуються від вашого профілю. Позначте одну корисну відповідь, щоб подякувати автору 10 Kolo Points.",
+    requestHint: "Запити публікуються від вашого профілю. Позначайте корисні відповіді, щоб кожен автор отримав 10 Kolo Points.",
     requestBadge: "Потрібна рекомендація",
     helpfulRecommendation: "Корисна рекомендація",
     markHelpful: "Позначити корисною",
@@ -87,7 +87,7 @@ const text = {
     postType: "Post type",
     postTypePost: "Update",
     postTypeRequest: "Looking for help",
-    requestHint: "Requests post from your profile. Mark one helpful reply to thank its author with 10 Kolo Points.",
+    requestHint: "Requests post from your profile. Mark helpful replies so each author receives 10 Kolo Points.",
     requestBadge: "Looking for help",
     helpfulRecommendation: "Helpful recommendation",
     markHelpful: "Mark helpful",
@@ -280,9 +280,6 @@ function FeedPostCard({
   const avatarUrl = post.business?.logo_url || post.author?.author_avatar_url;
   const isOwnPost = post.author_id === userId;
   const isHelpRequest = post.post_kind === "request";
-  const hasHelpfulRecommendation = post.comments.some(
-    (comment) => Boolean(comment.helpful_at),
-  );
 
   return (
     <Card className="overflow-hidden border-border bg-card shadow-sm">
@@ -400,7 +397,6 @@ function FeedPostCard({
                 isOwnPost &&
                 isHelpRequest &&
                 comment.author_id !== userId &&
-                !hasHelpfulRecommendation &&
                 !comment.helpful_at;
 
               return (
