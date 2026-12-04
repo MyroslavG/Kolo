@@ -61,6 +61,7 @@ import {
   ChevronRight,
   ChevronUp,
   Code2,
+  Compass,
   ExternalLink,
   Flower2,
   GraduationCap,
@@ -142,6 +143,21 @@ import {
   validateRequiredBusinessKeywords,
 } from "./src/businessKeywords";
 import { getSearchIntentSuggestions } from "./src/search-relevance";
+import {
+  formatOwnerSummaryMonth,
+  getFeedActivityTitle,
+  getOwnerPerformanceSuggestion,
+  getRecommendationDraft,
+  isRetentionId,
+  type HomeUpdate,
+  type SavedEvent,
+} from "../shared/retention";
+import {
+  changeMobileEventReminder,
+  changeMobileSavedEvent,
+  markMobileFeedThreadRead,
+  usePersonalUpdates,
+} from "./src/retention";
 import {
   createMobileFeedComment,
   createMobileFeedPost,
@@ -410,9 +426,6 @@ const copy = {
     keywordsHint: "нігті, манікюр, ремонт iPhone",
     keywordsRequired:
       "Додайте від 3 до 10 ключових слів для пошуку.",
-    keywordCompletionTitle: "Допоможіть клієнтам знайти вас",
-    keywordCompletionText:
-      "Додайте щонайменше 3 ключові слова, щоб бізнес з'являвся за потрібними запитами.",
     contentLink: "Посилання",
     community: "Спільнота",
     contentPhoto: "Фото",
@@ -451,7 +464,6 @@ const copy = {
     eventLocation: "Місце або онлайн",
     eventTitle: "Назва події",
     events: "Події",
-    eventsNearYou: "Події поруч",
     eventsIntro: "Дивіться події від українських бізнесів за містом або локацією поруч.",
     feed: "Стрічка",
     feedEmpty: "Поки немає дописів спільноти.",
@@ -635,7 +647,6 @@ const copy = {
     savedSearchesIntro:
       "Отримуйте сповіщення, коли з'являється новий відповідний бізнес, товар, послуга або подія.",
     savedSearch: "Стежити за пошуком",
-    savedSearchFollowing: "Ви стежите",
     savedSearchAdded: "Пошук збережено. Ми повідомимо про нові відповідності.",
     savedSearchExists: "Ви вже стежите за цим пошуком.",
     savedSearchSignIn: "Увійдіть, щоб зберігати пошуки та отримувати сповіщення.",
@@ -767,9 +778,6 @@ const copy = {
       "Add 3-10 words or phrases customers can use to find your business.",
     keywordsHint: "nails, manicure, iPhone repair",
     keywordsRequired: "Add 3 to 10 search keywords.",
-    keywordCompletionTitle: "Help customers find you",
-    keywordCompletionText:
-      "Add at least 3 keywords so your business appears for relevant searches.",
     contentLink: "Link",
     community: "Community",
     contentPhoto: "Photo",
@@ -807,7 +815,6 @@ const copy = {
     eventLocation: "Place or online",
     eventTitle: "Event title",
     events: "Events",
-    eventsNearYou: "Events near you",
     eventsIntro: "Browse events from Ukrainian businesses by city or nearby location.",
     feed: "Feed",
     feedEmpty: "No community posts yet.",
@@ -991,7 +998,6 @@ const copy = {
     savedSearchesIntro:
       "Отримуйте сповіщення, коли з'являється новий відповідний бізнес, товар, послуга або подія.",
     savedSearch: "Стежити за пошуком",
-    savedSearchFollowing: "Ви стежите",
     savedSearchAdded: "Пошук збережено. Ми повідомимо про нові відповідності.",
     savedSearchExists: "Ви вже стежите за цим пошуком.",
     savedSearchSignIn: "Увійдіть, щоб зберігати пошуки та отримувати сповіщення.",
@@ -1352,6 +1358,8 @@ function KoloApp() {
     string | null
   >(null);
   const [selectedFeedPostId, setSelectedFeedPostId] = useState<string | null>(null);
+  const [linkedFeedPostId, setLinkedFeedPostId] = useState<string | null>(null);
+  const [pendingContentId, setPendingContentId] = useState<string | null>(null);
   const homeScrollOffset = useRef(0);
   const pageTransition = useRef(new Animated.Value(1)).current;
   const lastPageTransitionKey = useRef("");
@@ -1441,6 +1449,9 @@ function KoloApp() {
   >({});
   const [feedPostAsBusiness, setFeedPostAsBusiness] = useState(false);
   const [feedPostKind, setFeedPostKind] = useState<"post" | "request">("post");
+  const [searchRequestPending, setSearchRequestPending] = useState(false);
+  const [eventBusyId, setEventBusyId] = useState<string | null>(null);
+  const personal = usePersonalUpdates(session?.user.id, activeTab);
   const [koloPoints, setKoloPoints] = useState<MobileKoloPoints>(
     emptyMobileKoloPoints,
   );
@@ -2091,10 +2102,20 @@ function KoloApp() {
     async function loadFeed() {
       try {
         setIsFeedLoading(true);
-        const posts = await fetchMobileFeedPosts();
+        const [posts, linkedPosts] = await Promise.all([
+          fetchMobileFeedPosts(),
+          linkedFeedPostId ? fetchMobileFeedPosts(linkedFeedPostId) : Promise.resolve([]),
+        ]);
 
         if (isMounted) {
-          setFeedPosts(posts);
+          setFeedPosts(linkedPosts.length
+            ? [...linkedPosts, ...posts.filter((post) => post.id !== linkedFeedPostId)]
+            : posts);
+          if (linkedFeedPostId && !linkedPosts.length) {
+            setSelectedFeedPostId((id) => id === linkedFeedPostId ? null : id);
+            setLinkedFeedPostId(null);
+            Alert.alert(locale === "uk" ? "Допис недоступний" : "This post is unavailable");
+          }
         }
       } catch (error) {
         console.error("[kolo:mobile-feed]", error);
@@ -2114,7 +2135,7 @@ function KoloApp() {
     return () => {
       isMounted = false;
     };
-  }, [feedRefreshKey, session?.user.id]);
+  }, [feedRefreshKey, linkedFeedPostId, session?.user.id, locale]);
 
   useEffect(() => {
     let isMounted = true;
@@ -2190,7 +2211,13 @@ function KoloApp() {
       const businessSlug = getBusinessSlugFromLink(url);
 
       if (businessSlug && isMounted) {
+        const contentId = getUrlQueryValue(url, "content");
+        setPendingContentId(isRetentionId(contentId) ? contentId : null);
         setPendingBusinessSlug(businessSlug);
+      }
+      const threadId = getUrlQueryValue(url, "post");
+      if (isMounted && getInternalPushNotificationPath(url).split("?")[0] === "/feed" && isRetentionId(threadId)) {
+        openFeedThread(threadId);
       }
     }
 
@@ -2455,6 +2482,35 @@ function KoloApp() {
         : null,
     [feedPosts, selectedFeedPostId],
   );
+  const visibleActivityCommentIds = selectedFeedPost
+    ? personal.activity.filter((activity) => activity.post_id === selectedFeedPost.id &&
+        selectedFeedPost.comments.some((comment) => comment.id === activity.comment_id))
+        .map((activity) => activity.comment_id).sort().join(",")
+    : "";
+  const refreshPersonalUpdates = useRef(personal.refresh);
+  refreshPersonalUpdates.current = personal.refresh;
+  useEffect(() => {
+    if (!selectedFeedPostId || !visibleActivityCommentIds || !session?.user.id) return;
+    void markMobileFeedThreadRead(selectedFeedPostId, visibleActivityCommentIds.split(","))
+      .then(() => refreshPersonalUpdates.current())
+      .catch((error) => console.error("[kolo:feed-activity]", error));
+  }, [selectedFeedPostId, visibleActivityCommentIds, session?.user.id]);
+
+  useEffect(() => {
+    if (!searchRequestPending || !session?.user.id) return;
+    setSelectedBusiness(null);
+    setActiveTab("feed");
+  }, [searchRequestPending, session?.user.id]);
+
+  useEffect(() => {
+    if (!pendingContentId || !selectedBusiness || pendingBusinessSlug) return;
+    const item = selectedBusiness.contentItems?.find((content) => content.id === pendingContentId);
+    if (item) {
+      setSelectedContentAnalyticsMetadata(null);
+      setSelectedContentEntry({ business: selectedBusiness, item });
+    }
+    setPendingContentId(null);
+  }, [pendingBusinessSlug, pendingContentId, selectedBusiness]);
   const pageTransitionKey = [
     activeTab,
     selectedBusiness?.id ?? "",
@@ -4170,6 +4226,13 @@ function KoloApp() {
       getPushNotificationString(data, "businessSlug") ??
       getPushNotificationString(data, "business_slug");
     const url = getPushNotificationString(data, "url");
+    const postId = getPushNotificationString(data, "postId");
+    const contentId = getPushNotificationString(data, "contentItemId");
+
+    if (notificationType === "feed" && isRetentionId(postId)) {
+      openFeedThread(postId);
+      return;
+    }
 
     if (notificationType === "message" || conversationId) {
       setMessagesReturnTab("feed");
@@ -4182,7 +4245,7 @@ function KoloApp() {
     }
 
     if (notificationType === "business" || businessId || businessSlug) {
-      openBusinessFromPushNotification(businessId, businessSlug);
+      openBusinessFromPushNotification(businessId, businessSlug, contentId);
       return;
     }
 
@@ -4195,7 +4258,7 @@ function KoloApp() {
     const businessSlug = getBusinessSlugFromLink(url);
 
     if (businessSlug) {
-      openBusinessFromPushNotification(null, businessSlug);
+      openBusinessFromPushNotification(null, businessSlug, getUrlQueryValue(url, "content"));
       return;
     }
 
@@ -4229,14 +4292,18 @@ function KoloApp() {
     }
 
     if (path.startsWith("/feed")) {
-      openMainTab("feed");
+      const postId = getUrlQueryValue(url, "post");
+      if (isRetentionId(postId)) openFeedThread(postId);
+      else openMainTab("feed");
     }
   }
 
   function openBusinessFromPushNotification(
     businessId: string | null | undefined,
     businessSlug: string | null | undefined,
+    contentId?: string | null,
   ) {
+    setPendingContentId(isRetentionId(contentId) ? contentId : null);
     const nextBusiness =
       businessesRef.current.find(
         (business) =>
@@ -4245,6 +4312,7 @@ function KoloApp() {
       ) ?? null;
 
     if (nextBusiness) {
+      setPendingBusinessSlug(null);
       setBusinessReturnFeedPostId(null);
       setBusinessReturnTab("home");
       setSelectedBusinessAnalyticsMetadata(null);
@@ -4460,11 +4528,100 @@ function KoloApp() {
     setSelectedBusinessAnalyticsMetadata(null);
     setSelectedContentAnalyticsMetadata(null);
     setSelectedFeedPostId(null);
+    setLinkedFeedPostId(null);
     setSelectedBusiness(null);
     setIsMessageThreadOpen(false);
     setMessageDraft("");
     setActiveTab(tab);
   }
+
+  function openFeedThread(postId: string) {
+    openMainTab("feed");
+    setLinkedFeedPostId(postId);
+    setSelectedFeedPostId(postId);
+  }
+
+  function askAboutSearch() {
+    const keyword = getEffectiveSearchQuery(query);
+    const categoryName = selectedCategory === "all" ? "" : getCategoryName(selectedCategory, locale);
+    const draft = getRecommendationDraft(keyword || categoryName, location, locale);
+    function openDraft() {
+      setFeedDraft(draft);
+      setFeedPostAsBusiness(false);
+      setFeedPostKind("request");
+      setSearchRequestPending(true);
+      if (session) {
+        openMainTab("feed");
+      } else {
+        setActiveProfilePanel("account");
+        setAuthMessage(locale === "uk" ? "Увійдіть, щоб опублікувати запит." : "Sign in to post your request.");
+        openMainTab("profile");
+      }
+    }
+    if (feedDraft.trim() && feedDraft !== draft) {
+      Alert.alert(
+        locale === "uk" ? "Замінити поточну чернетку?" : "Replace the current draft?",
+        undefined,
+        [{ text: labels.cancel, style: "cancel" }, { text: locale === "uk" ? "Замінити" : "Replace", onPress: openDraft }],
+      );
+    } else {
+      openDraft();
+    }
+  }
+
+  function openSavedSearch(search: SavedSearch) {
+    setQuery(search.query);
+    setLocation(search.city);
+    setSelectedCategory(search.categorySlug || "all");
+    setLocalOnly(search.localOnly);
+    openMainTab("search");
+  }
+
+  async function updateSavedEvent(id: string, action: "save" | "remove" | "enable" | "disable") {
+    const userId = session?.user.id;
+    if (!userId) {
+      setActiveProfilePanel("account");
+      openMainTab("profile");
+      return;
+    }
+    if (eventBusyId || !isRetentionId(id)) return;
+    setEventBusyId(id);
+    try {
+      if (action === "enable" && pushNotificationStatus !== "enabled") {
+        const result = await registerForPushNotifications({ locale, requestPermission: true });
+        if (result.status !== "enabled") {
+          Alert.alert(labels.notifications, locale === "uk"
+            ? "Увімкніть пуш-сповіщення в налаштуваннях, щоб отримати нагадування."
+            : "Enable push notifications in settings to receive reminders.");
+          return;
+        }
+        setPushNotificationStatus("enabled");
+        setNotificationPermissionState("enabled");
+      }
+      if (action === "save" || action === "remove") {
+        await changeMobileSavedEvent(userId, id, action === "save");
+      } else {
+        await changeMobileEventReminder(userId, id, action === "enable");
+      }
+      personal.refresh();
+    } catch (error) {
+      console.error("[kolo:mobile-saved-events]", error);
+      Alert.alert(labels.events, locale === "uk" ? "Спробуйте ще раз." : "Please try again.");
+    } finally {
+      setEventBusyId(null);
+    }
+  }
+
+  const combinedAnnouncements: AppAnnouncement[] = [
+    ...personal.activity.map((activity) => ({
+      id: activity.id,
+      postId: activity.post_id,
+      badge: { uk: "Стрічка", en: "Feed" },
+      title: { uk: getFeedActivityTitle(activity.kind, "uk"), en: getFeedActivityTitle(activity.kind, "en") },
+      body: { uk: "", en: "" },
+    })),
+    ...visibleAnnouncements,
+  ];
 
   const canViewContacts = Boolean(session);
   const activeMainTab = getActiveMainTab();
@@ -4510,20 +4667,21 @@ function KoloApp() {
           />
         ) : null}
         <AnnouncementCenter
-          announcements={visibleAnnouncements}
+          announcements={combinedAnnouncements}
           hasTopNotificationPrompt={shouldShowPushBanner}
           isDarkMode={isDarkMode}
           labels={labels}
           locale={locale}
           onDismiss={handleDismissAnnouncement}
           onDismissAll={handleDismissAllAnnouncements}
+          onOpenFeedThread={openFeedThread}
         />
         <Animated.View style={[styles.contentArea, pageTransitionStyle]}>
           {activeTab === "home" ? (
             <HomeScreen
               businesses={businesses}
               feedPosts={feedPosts}
-              hasTopAnnouncement={visibleAnnouncements.length > 0}
+              hasTopAnnouncement={combinedAnnouncements.length > 0}
               hasTopNotificationPrompt={shouldShowPushBanner}
               homeDiscoveryState={homeDiscoveryState}
               isDataReady={
@@ -4541,6 +4699,16 @@ function KoloApp() {
               onOpenEvents={() => openMainTab("events")}
               onOpenFeed={() => openMainTab("feed")}
               onOpenSearch={() => openMainTab("search")}
+              personalDiscovery={session ? (
+                <PersonalDiscoveryCard
+                  isDarkMode={isDarkMode}
+                  locale={locale}
+                  onOpenSearch={openSavedSearch}
+                  onOpenUpdate={(item) => openBusinessFromPushNotification(null, item.business_slug, item.content_id)}
+                  searches={savedSearches}
+                  updates={personal.home}
+                />
+              ) : null}
               onSectionView={handleHomeSectionView}
               initialScrollOffset={homeScrollOffset.current}
               onCategoryPress={(categorySlug) => {
@@ -4565,7 +4733,7 @@ function KoloApp() {
               businesses={businesses}
               canViewContacts={canViewContacts}
               dataMessage={dataMessage}
-              hasTopAnnouncement={visibleAnnouncements.length > 0}
+              hasTopAnnouncement={combinedAnnouncements.length > 0}
               isDataReady={!isDirectoryLoading && hasResolvedInitialLocation}
               isDarkMode={isDarkMode}
               isResolvingCurrentLocation={isResolvingCurrentLocation}
@@ -4579,6 +4747,7 @@ function KoloApp() {
                 setLocalOnly(false);
               }}
               onUseCurrentLocation={applyCurrentLocation}
+              onAskCommunity={askAboutSearch}
               onOpenBusinessFromDiscovery={openBusinessFromDiscoveryPost}
               onSearchFeedback={(helpful) => {
                 const searchQuery = getEffectiveSearchQuery(query);
@@ -4635,6 +4804,8 @@ function KoloApp() {
 
           {activeTab === "feed" ? (
             <FeedScreen
+              openSearchDraft={searchRequestPending}
+              onSearchDraftOpened={() => setSearchRequestPending(false)}
               locale={locale}
               commentDrafts={feedCommentDrafts}
               draft={feedDraft}
@@ -4685,10 +4856,14 @@ function KoloApp() {
               isDarkMode={isDarkMode}
               isResolvingCurrentLocation={isResolvingCurrentLocation}
               labels={labels}
+              locale={locale}
               location={location}
               onContentPress={handleStandaloneContentPress}
+              onChangeSavedEvent={updateSavedEvent}
               onShareContent={handleShareContent}
               onUseCurrentLocation={applyCurrentLocation}
+              savedEvents={personal.events}
+              eventBusyId={eventBusyId}
               setLocation={setLocation}
             />
           ) : null}
@@ -4776,6 +4951,7 @@ function KoloApp() {
               onShowWalkthrough={showWalkthrough}
               onProfilePanelChange={setActiveProfilePanel}
               onRemoveSavedSearch={handleRemoveSavedSearch}
+              onOpenSavedSearch={openSavedSearch}
               onToggleSavedBusiness={handleToggleSavedBusiness}
               onUpdateContent={handleBusinessContentUpdate}
               profile={currentProfile}
@@ -5116,6 +5292,7 @@ function SearchScreen({
   locale,
   location,
   localOnly,
+  onAskCommunity,
   onClearFilters,
   onOpenBusinessFromDiscovery,
   onSearchFeedback,
@@ -5150,6 +5327,7 @@ function SearchScreen({
   locale: Locale;
   location: string;
   localOnly: boolean;
+  onAskCommunity: () => void;
   onClearFilters: () => void;
   onOpenBusinessFromDiscovery: (business: Business, tileKey: string) => void;
   onSearchFeedback: (helpful: boolean) => void;
@@ -5638,82 +5816,51 @@ function SearchScreen({
 
       {hasBusinessSearchIntent ? (
         <View style={styles.resultsHeader}>
-          <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
+          <Text style={[styles.sectionTitle, styles.resultsTitle, isDarkMode ? styles.darkText : null]}>
             {labels.find}
           </Text>
-          <View style={styles.resultsHeaderActions}>
-              {canSaveCurrentSearch ? (
-                <Pressable
-                  accessibilityLabel={
-                    hasSavedCurrentSearch
-                      ? labels.savedSearchExists
-                      : labels.savedSearch
-                  }
-                  accessibilityRole="button"
-                  disabled={savedSearchBusyKey === currentSavedSearchKey || hasSavedCurrentSearch}
-                  onPress={() => {
-                    void onSaveSearch(currentSavedSearchInput);
-                  }}
-                  style={[
-                    styles.saveSearchButton,
-                    isDarkMode ? styles.darkSettingRow : null,
-                    hasSavedCurrentSearch ? styles.saveSearchButtonActive : null,
-                  ]}
-                >
-                  <Bookmark
-                    color={
-                      hasSavedCurrentSearch
-                        ? isDarkMode
-                          ? "#111111"
-                          : "#FFFFFF"
-                        : isDarkMode
-                          ? "#E5E5EA"
-                          : "#111111"
-                    }
-                    fill={hasSavedCurrentSearch ? "currentColor" : "none"}
-                    size={15}
-                    strokeWidth={2.7}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.saveSearchButtonText,
-                      isDarkMode ? styles.darkText : null,
-                      hasSavedCurrentSearch ? styles.saveSearchButtonTextActive : null,
-                    ]}
-                  >
-                    {hasSavedCurrentSearch
-                      ? labels.savedSearchFollowing
-                      : labels.savedSearch}
-                  </Text>
-                </Pressable>
-              ) : null}
+          {canSaveCurrentSearch ? (
             <Pressable
+              accessibilityLabel={
+                hasSavedCurrentSearch ? labels.savedSearchExists : labels.savedSearch
+              }
               accessibilityRole="button"
-              onPress={clearBusinessSearch}
+              accessibilityState={{ selected: hasSavedCurrentSearch }}
+              disabled={savedSearchBusyKey === currentSavedSearchKey || hasSavedCurrentSearch}
+              hitSlop={2}
+              onPress={() => {
+                void onSaveSearch(currentSavedSearchInput);
+              }}
               style={[
-                styles.clearFiltersButton,
+                styles.resultsActionButton,
                 isDarkMode ? styles.darkSettingRow : null,
+                hasSavedCurrentSearch ? styles.saveSearchButtonActive : null,
               ]}
             >
-              <X
-                color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
-                size={15}
+              <Bookmark
+                color={hasSavedCurrentSearch || isDarkMode ? "#FFFFFF" : "#111111"}
+                fill={hasSavedCurrentSearch ? "#FFFFFF" : "none"}
+                size={18}
                 strokeWidth={2.7}
               />
-              <Text
-                style={[
-                  styles.clearFiltersButtonText,
-                  isDarkMode ? styles.darkText : null,
-                ]}
-              >
-                {labels.discover}
-              </Text>
             </Pressable>
-            <Text style={[styles.resultCount, isDarkMode ? styles.darkBadge : null]}>
-              {resultCountLabel}
-            </Text>
-          </View>
+          ) : null}
+          <Pressable
+            accessibilityLabel={labels.discover}
+            accessibilityRole="button"
+            hitSlop={2}
+            onPress={clearBusinessSearch}
+            style={[styles.resultsActionButton, isDarkMode ? styles.darkSettingRow : null]}
+          >
+            <Compass
+              color={isDarkMode ? "#E5E5EA" : "#111111"}
+              size={18}
+              strokeWidth={2.7}
+            />
+          </Pressable>
+          <Text style={[styles.resultCount, isDarkMode ? styles.darkBadge : null]}>
+            {resultCountLabel}
+          </Text>
         </View>
       ) : null}
 
@@ -5867,6 +6014,18 @@ function SearchScreen({
           {labels.noResults}
         </Text>
       )}
+      {isDataReady && hasBusinessSearchIntent && canSaveCurrentSearch && !results.length ? (
+        <View style={[
+          styles.askCommunityAction,
+          showSearchRecovery ? styles.askCommunityActionWithRecovery : null,
+        ]}>
+          <SecondaryButton
+            isDarkMode={isDarkMode}
+            label={locale === "uk" ? "Запитати у спільноти" : "Ask the community"}
+            onPress={onAskCommunity}
+          />
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -6713,6 +6872,30 @@ function OfficialKoloEventCard({
   );
 }
 
+function getLocalEventWeekend(now: Date, locale: Locale) {
+  const friday = new Date(now);
+  friday.setHours(0, 0, 0, 0);
+  const weekday = friday.getDay();
+  friday.setDate(friday.getDate() + (weekday === 0 ? -2 : 5 - weekday));
+
+  const sunday = new Date(friday);
+  sunday.setDate(sunday.getDate() + 2);
+  const monday = new Date(sunday);
+  monday.setDate(monday.getDate() + 1);
+
+  const formatDate = (date: Date) => date.toLocaleDateString(
+    locale === "uk" ? "uk-UA" : "en-CA",
+    { day: "numeric", month: "long" },
+  );
+  const label = friday.getMonth() !== sunday.getMonth()
+    ? `${formatDate(friday)} – ${formatDate(sunday)}`
+    : locale === "uk"
+      ? `${friday.getDate()}–${formatDate(sunday)}`
+      : `${formatDate(friday)}–${sunday.getDate()}`;
+
+  return { start: friday.getTime(), end: monday.getTime(), label };
+}
+
 function EventsScreen({
   businesses,
   canViewContacts,
@@ -6720,10 +6903,14 @@ function EventsScreen({
   isDarkMode,
   isResolvingCurrentLocation,
   labels,
+  locale,
   location,
   onContentPress,
+  onChangeSavedEvent,
   onShareContent,
   onUseCurrentLocation,
+  savedEvents,
+  eventBusyId,
   setLocation,
 }: {
   businesses: Business[];
@@ -6732,14 +6919,21 @@ function EventsScreen({
   isDarkMode: boolean;
   isResolvingCurrentLocation: boolean;
   labels: Record<string, string>;
+  locale: Locale;
   location: string;
   onContentPress: (entry: ContentDetailEntry) => void;
+  onChangeSavedEvent: (id: string, action: "save" | "remove" | "enable" | "disable") => Promise<void>;
   onShareContent: (entry: ContentDetailEntry) => Promise<void>;
   onUseCurrentLocation: (silent?: boolean) => Promise<string | undefined>;
+  savedEvents: SavedEvent[];
+  eventBusyId: string | null;
   setLocation: (value: string) => void;
 }) {
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [eventLocalOnly, setEventLocalOnly] = useState(true);
+  const [filter, setFilter] = useState<"all" | "weekend" | "saved">("all");
+  const activeFilter = filter === "saved" && !canViewContacts ? "all" : filter;
+  const uk = locale === "uk";
+  const savedById = new Map(savedEvents.map((event) => [event.content_item_id, event]));
+  const now = new Date();
   const selectedLocation = location.trim();
 
   if (!isDataReady) {
@@ -6747,7 +6941,7 @@ function EventsScreen({
       <KeyboardAwareScreen>
         <View style={styles.eventsHeader}>
           <Text style={[styles.searchModeTitle, isDarkMode ? styles.darkText : null]}>
-            {labels.eventsNearYou}
+            {labels.events}
           </Text>
         </View>
         <View style={[styles.loadingCard, isDarkMode ? styles.darkSettingRow : null]}>
@@ -6766,7 +6960,7 @@ function EventsScreen({
   const eventEntries = getUniqueBusinessesById(businesses)
     .flatMap((business) =>
       (business.contentItems ?? [])
-        .filter((item) => item.type === "event")
+        .filter((item) => item.type === "event" && item.startsAt && getContentTimestamp(item) > now.getTime())
         .map((item) => ({ business, item })),
     )
     .filter(
@@ -6775,21 +6969,13 @@ function EventsScreen({
         index,
     )
     .filter(({ business, item }) => {
-      const matchesOnline =
-        !eventLocalOnly || (!item.isOnline && !business.servesAllCanada);
-
-      if (!matchesOnline) {
-        return false;
-      }
-
-      if (!selectedLocation) {
-        return true;
-      }
+      if (activeFilter === "saved") return savedById.has(item.id);
+      if (item.isOnline) return activeFilter === "all";
+      if (!selectedLocation) return true;
 
       const eventLocation = item.location ?? "";
 
       return (
-        (!eventLocalOnly && (item.isOnline || business.servesAllCanada)) ||
         isNearLocation(business.city, selectedLocation) ||
         (eventLocation ? isNearLocation(eventLocation, selectedLocation) : false) ||
         (eventLocation
@@ -6799,125 +6985,204 @@ function EventsScreen({
     })
     .sort(
       (first, second) =>
-        getContentTimestamp(second.item) - getContentTimestamp(first.item),
+        getContentTimestamp(first.item) - getContentTimestamp(second.item),
     );
-  const officialEventCount = isKoloSummerPartyVisible() ? 1 : 0;
+  const weekendRange = activeFilter === "weekend" ? getLocalEventWeekend(now, locale) : null;
+  const visibleEvents = weekendRange ? eventEntries.filter(({ item }) => {
+    const startsAt = getContentTimestamp(item);
+    return startsAt >= weekendRange.start && startsAt < weekendRange.end;
+  }) : eventEntries;
+  const showOfficial = activeFilter === "all" && isKoloSummerPartyVisible(now.getTime());
+  const filters = [
+    { id: "all", label: uk ? "Усі" : "All" },
+    { id: "weekend", label: uk ? "Вихідні" : "Weekend" },
+    ...(canViewContacts ? [{ id: "saved", label: uk ? "Збережені" : "Saved" } as const] : []),
+  ] as const;
+  const emptyMessage = {
+    all: uk ? "Майбутніх подій поки немає." : "No upcoming events yet.",
+    weekend: uk ? "На ці вихідні поки немає подій." : "No events listed for this weekend yet.",
+    saved: uk ? "Збережених подій поки немає." : "You have no saved events yet.",
+  }[activeFilter];
+  const emptyAction = activeFilter !== "all"
+    ? { label: uk ? "Переглянути всі події" : "See all events", run: () => setFilter("all") }
+    : selectedLocation
+      ? { label: uk ? "Показати події по всій Канаді" : "See events across Canada", run: () => setLocation("") }
+      : null;
+
+  function renderEvent({ business, item }: ContentDetailEntry) {
+    const saved = savedById.get(item.id);
+    const saveLabel = saved
+      ? (uk ? "Збережено" : "Saved")
+      : (uk ? "Зберегти" : "Save");
+    const iconColor = isDarkMode ? "#E5E5EA" : "#111111";
+    return (
+      <PublicContentCard
+        key={item.id}
+        business={business}
+        canViewContacts={canViewContacts}
+        isDarkMode={isDarkMode}
+        item={item}
+        labels={labels}
+        onPress={() => onContentPress({ business, item })}
+        onShare={() => { void onShareContent({ business, item }); }}
+        presentation="event"
+        showBusinessName
+        footer={
+          <View style={[styles.eventCardActions, isDarkMode ? styles.darkEventCardActions : null]}>
+            <Pressable
+              accessibilityLabel={saved
+                ? (uk ? `Прибрати зі збережених: ${item.title}` : `Remove from saved: ${item.title}`)
+                : (uk ? `Зберегти подію: ${item.title}` : `Save event: ${item.title}`)}
+              accessibilityRole="button"
+              disabled={eventBusyId !== null}
+              onPress={() => { void onChangeSavedEvent(item.id, saved ? "remove" : "save"); }}
+              style={styles.eventSaveAction}
+            >
+              <Bookmark color={iconColor} fill={saved ? iconColor : "none"} size={16} strokeWidth={2.2} />
+              <Text style={[styles.eventControlText, isDarkMode ? styles.darkText : null]}>{saveLabel}</Text>
+            </Pressable>
+            {saved ? (
+              <View style={styles.eventReminderAction}>
+                <Text style={[styles.eventControlText, isDarkMode ? styles.darkText : null]}>
+                  {uk ? "Нагадати" : "Remind me"}
+                </Text>
+                <Switch
+                  accessibilityLabel={uk ? "Нагадати за день до події" : "Remind me a day before the event"}
+                  disabled={eventBusyId !== null}
+                  onValueChange={(enabled) => { void onChangeSavedEvent(item.id, enabled ? "enable" : "disable"); }}
+                  value={saved.reminder_enabled}
+                />
+              </View>
+            ) : null}
+          </View>
+        }
+      />
+    );
+  }
 
   return (
     <KeyboardAwareScreen>
       <View style={styles.eventsHeader}>
-        <Text style={[styles.searchModeTitle, isDarkMode ? styles.darkText : null]}>
-          {labels.eventsNearYou}
+        <Text accessibilityRole="header" style={[styles.searchModeTitle, isDarkMode ? styles.darkText : null]}>
+          {labels.events}
         </Text>
-        <Pressable
-          accessibilityLabel={labels.settings}
-          accessibilityRole="button"
-          onPress={() => setIsSettingsOpen(true)}
-          style={[styles.eventsSettingsButton, isDarkMode ? styles.darkIconBox : null]}
-        >
-          <SlidersHorizontal
-            color={isDarkMode ? "#E5E5EA" : "#111111"}
-            size={18}
-            strokeWidth={2.8}
-          />
-        </Pressable>
-      </View>
-
-      <OfficialKoloEventCard isDarkMode={isDarkMode} labels={labels} />
-
-      <View style={styles.resultsHeader}>
-        <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
-          {selectedLocation || labels.allCanada}
-        </Text>
-        <Text style={[styles.resultCount, isDarkMode ? styles.darkBadge : null]}>
-          {eventEntries.length + officialEventCount}
-        </Text>
-      </View>
-
-      {eventEntries.length ? (
-        eventEntries.map(({ business, item }) => (
-          <PublicContentCard
-            business={business}
-            canViewContacts={canViewContacts}
+        {activeFilter !== "saved" ? (
+          <LocationPicker
+            allowAll
+            compact
             isDarkMode={isDarkMode}
-            item={item}
-            key={item.id}
+            isResolvingCurrentLocation={isResolvingCurrentLocation}
             labels={labels}
-            onPress={() => onContentPress({ business, item })}
-            onShare={() => {
-              void onShareContent({ business, item });
-            }}
-            presentation="event"
-            showBusinessName
+            onChange={setLocation}
+            onUseCurrentLocation={onUseCurrentLocation}
+            placeholder={labels.city}
+            showMyLocation
+            value={location}
           />
-        ))
-      ) : officialEventCount === 0 ? (
-        <Text style={[styles.emptyState, isDarkMode ? styles.darkEmptyState : null]}>
-          {labels.noContentItems}
-        </Text>
-      ) : null}
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setIsSettingsOpen(false)}
-        transparent
-        visible={isSettingsOpen}
-      >
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setIsSettingsOpen(false)}
-          style={styles.pickerBackdrop}
-        >
-          <Pressable
-            onPress={(event) => event.stopPropagation()}
-            style={[styles.eventSettingsSheet, isDarkMode ? styles.darkPickerSheet : null]}
-          >
-            <View style={styles.eventSettingsHeader}>
-              <Text style={[styles.pickerTitle, isDarkMode ? styles.darkText : null]}>
-                {labels.settings}
+        ) : null}
+      </View>
+
+      <View accessibilityRole="tablist" style={[styles.eventFilters, isDarkMode ? styles.darkCard : null]}>
+        {filters.map(({ id, label }) => {
+          const selected = id === activeFilter;
+          return (
+            <Pressable
+              key={id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => setFilter(id)}
+              style={[
+                styles.eventFilterTab,
+                selected ? (isDarkMode ? styles.darkEventFilterSelected : styles.eventFilterSelected) : null,
+              ]}
+            >
+              <Text style={[
+                styles.eventControlText,
+                styles.eventFilterText,
+                selected ? (isDarkMode ? null : styles.eventFilterSelectedText)
+                  : (isDarkMode ? styles.darkMutedText : styles.eventFilterInactiveText),
+              ]}>
+                {label}
               </Text>
-              <Pressable
-                accessibilityLabel={labels.close}
-                accessibilityRole="button"
-                onPress={() => setIsSettingsOpen(false)}
-                style={[styles.modalCloseButton, isDarkMode ? styles.darkSettingRow : null]}
-              >
-                <X
-                  color={isDarkMode ? "#E5E5EA" : "#111111"}
-                  size={19}
-                  strokeWidth={2.7}
-                />
-              </Pressable>
-            </View>
-            <View style={styles.eventSettingsBody}>
-              <Field isDarkMode={isDarkMode} label={labels.location}>
-                <LocationPicker
-                  allowAll
-                  isDarkMode={isDarkMode}
-                  isResolvingCurrentLocation={isResolvingCurrentLocation}
-                  labels={labels}
-                  onChange={setLocation}
-                  onUseCurrentLocation={onUseCurrentLocation}
-                  placeholder={labels.city}
-                  showMyLocation
-                  value={location}
-                />
-              </Field>
-              <View style={[styles.localOnlyRow, isDarkMode ? styles.darkSettingRow : null]}>
-                <Text style={[styles.localOnlyTitle, isDarkMode ? styles.darkText : null]}>
-                  {labels.localOnly}
-                </Text>
-                <Switch
-                  onValueChange={setEventLocalOnly}
-                  thumbColor={eventLocalOnly ? "#FFFFFF" : "#111111"}
-                  trackColor={{ false: "#E5E5EA", true: "#111111" }}
-                  value={eventLocalOnly}
-                />
-              </View>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {weekendRange ? (
+        <View style={styles.eventDateRow}>
+          <CalendarDays color={isDarkMode ? "#A1A1A6" : "#6E6E73"} size={16} strokeWidth={2.2} />
+          <Text style={[styles.eventLocationText, isDarkMode ? styles.darkMutedText : null]}>
+            {weekendRange.label}
+          </Text>
+        </View>
+      ) : null}
+      {showOfficial ? <OfficialKoloEventCard isDarkMode={isDarkMode} labels={labels} /> : null}
+      {visibleEvents.length ? (
+        <View style={styles.contentList}>{visibleEvents.map(renderEvent)}</View>
+      ) : !showOfficial ? (
+        <View style={[styles.eventsEmptyCard, isDarkMode ? styles.darkCard : null]}>
+          <Text style={[styles.eventLocationText, isDarkMode ? styles.darkMutedText : null]}>{emptyMessage}</Text>
+          {emptyAction ? (
+            <Pressable accessibilityRole="button" onPress={emptyAction.run} style={styles.eventEmptyAction}>
+              <Text style={[styles.eventControlText, isDarkMode ? styles.darkText : null]}>
+                {emptyAction.label}
+              </Text>
+              <ChevronRight color={isDarkMode ? "#E5E5EA" : "#111111"} size={15} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </KeyboardAwareScreen>
+  );
+}
+
+function PersonalDiscoveryCard({
+  isDarkMode, locale, onOpenSearch, onOpenUpdate, searches, updates,
+}: {
+  isDarkMode: boolean;
+  locale: Locale;
+  onOpenSearch: (search: SavedSearch) => void;
+  onOpenUpdate: (item: HomeUpdate) => void;
+  searches: SavedSearch[];
+  updates: HomeUpdate[];
+}) {
+  if (!searches.length && !updates.length) return null;
+  const uk = locale === "uk";
+  const sections = [
+    { kind: "match", label: uk ? "Нові результати збережених пошуків" : "New matches for your saved searches" },
+    { kind: "following", label: uk ? "Нове від бізнесів, за якими ви стежите" : "New from businesses you follow" },
+  ];
+  return (
+    <View style={[styles.card, styles.contentList, isDarkMode ? styles.darkCard : null]}>
+      {sections.map(({ kind, label }) => {
+        const items = updates.filter((item) => item.kind === kind);
+        return items.length ? (
+          <View key={kind} style={styles.contentList}>
+            <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>{label}</Text>
+            {items.map((item) => <SecondaryButton
+              key={item.content_id ?? item.business_slug}
+              isDarkMode={isDarkMode}
+              label={item.title === item.business_name ? item.title : item.title + " · " + item.business_name}
+              onPress={() => onOpenUpdate(item)}
+            />)}
+          </View>
+        ) : null;
+      })}
+      {searches.length ? (
+        <View style={styles.contentList}>
+          <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
+            {uk ? "Збережені пошуки" : "Saved searches"}
+          </Text>
+          {searches.slice(0, 5).map((search) => <SecondaryButton
+            key={search.id}
+            isDarkMode={isDarkMode}
+            label={[search.query, search.city, search.categorySlug ? getCategoryName(search.categorySlug, locale) : ""].filter(Boolean).join(" · ")}
+            onPress={() => onOpenSearch(search)}
+          />)}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -6943,6 +7208,7 @@ function HomeScreen({
   onScrollOffsetChange,
   onSectionView,
   onShareContent,
+  personalDiscovery,
   profile,
   query,
   selectedCategory,
@@ -6951,6 +7217,7 @@ function HomeScreen({
 }: {
   businesses: Business[];
   feedPosts: MobileFeedPost[];
+  personalDiscovery?: ReactNode;
   hasTopAnnouncement: boolean;
   hasTopNotificationPrompt: boolean;
   homeDiscoveryState: HomeDiscoveryState;
@@ -7174,6 +7441,7 @@ function HomeScreen({
         </ScrollView>
       ) : null}
 
+      {personalDiscovery}
       {newInKoloBusinesses.length ? (
         <HomeRail
           actionLabel={homeCopy.viewAll}
@@ -8469,6 +8737,10 @@ function DashboardScreen({
   const productItems = contentItems.filter((item) => item.type === "product");
   const keywordCount = parseBusinessKeywords(business.keywords).length;
   const needsKeywordCompletion = keywordCount < 3 || keywordCount > 10;
+  const performanceSuggestion = needsKeywordCompletion ? null : getOwnerPerformanceSuggestion(
+    eventItems.some((item) => item.status === "published" && getContentTimestamp(item) > Date.now()),
+    locale,
+  );
 
   return (
     <KeyboardAwareScreen>
@@ -8516,11 +8788,37 @@ function DashboardScreen({
             locale={locale}
             onEdit={() => setIsEditingProfile(true)}
           />
+          {needsKeywordCompletion ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setIsEditingProfile(true)}
+              style={[styles.keywordCompletionPrompt, isDarkMode ? styles.darkCard : null]}
+            >
+              <View style={[styles.dashboardHintIcon, isDarkMode ? styles.darkIconBox : null]}>
+                <Search color={isDarkMode ? "#E5E5EA" : "#111111"} size={17} strokeWidth={2.4} />
+              </View>
+              <View style={styles.flex}>
+                <Text style={[styles.keywordCompletionTitle, isDarkMode ? styles.darkText : null]}>
+                  {labels.keywords}
+                </Text>
+                <Text style={[styles.keywordCompletionText, isDarkMode ? styles.darkMutedText : null]}>
+                  {locale === "uk" ? "3–10 слів або фраз, за якими вас знайдуть." : "3–10 words or phrases customers can search for."}
+                </Text>
+              </View>
+              <ChevronRight color={isDarkMode ? "#A1A1A6" : "#6E6E73"} size={18} />
+            </Pressable>
+          ) : null}
           {referralBusiness ? (
             <BusinessPerformanceCard
               isDarkMode={isDarkMode}
               labels={labels}
               performance={businessPerformance}
+              locale={locale}
+              suggestion={performanceSuggestion?.label}
+              onSuggestion={() => {
+                if (performanceSuggestion?.panel === "events") setActivePanel("events");
+                else setIsEditingProfile(true);
+              }}
             />
           ) : null}
           {referralBusiness?.slug ? (
@@ -8529,40 +8827,6 @@ function DashboardScreen({
               isDarkMode={isDarkMode}
               locale={locale}
             />
-          ) : null}
-          {needsKeywordCompletion ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setIsEditingProfile(true)}
-              style={[
-                styles.keywordCompletionPrompt,
-                isDarkMode ? styles.darkSettingRow : null,
-              ]}
-            >
-              <Search
-                color={isDarkMode ? "#E5E5EA" : "#111111"}
-                size={20}
-                strokeWidth={2.6}
-              />
-              <View style={styles.flex}>
-                <Text
-                  style={[
-                    styles.keywordCompletionTitle,
-                    isDarkMode ? styles.darkText : null,
-                  ]}
-                >
-                  {labels.keywordCompletionTitle}
-                </Text>
-                <Text
-                  style={[
-                    styles.keywordCompletionText,
-                    isDarkMode ? styles.darkMutedText : null,
-                  ]}
-                >
-                  {labels.keywordCompletionText}
-                </Text>
-              </View>
-            </Pressable>
           ) : null}
           <RankingExplanationCard isDarkMode={isDarkMode} labels={labels} />
         </>
@@ -8834,11 +9098,17 @@ function RankingExplanationCard({
 function BusinessPerformanceCard({
   isDarkMode,
   labels,
+  locale,
   performance,
+  suggestion,
+  onSuggestion,
 }: {
   isDarkMode: boolean;
   labels: Record<string, string>;
+  locale: Locale;
   performance: BusinessOwnerPerformance | null;
+  suggestion?: string;
+  onSuggestion: () => void;
 }) {
   const metrics = [
     {
@@ -8894,6 +9164,20 @@ function BusinessPerformanceCard({
           </View>
         ))}
       </View>
+      {performance?.monthlySummary ? (
+        <View style={[styles.businessPerformanceMetric, isDarkMode ? styles.darkSettingRow : null]}>
+          <Text style={[styles.businessPerformanceTitle, isDarkMode ? styles.darkText : null]}>
+            {formatOwnerSummaryMonth(performance.monthlySummary.month_start, locale)}
+          </Text>
+          <Text style={[styles.businessPerformanceLabel, isDarkMode ? styles.darkMutedText : null]}>
+            {labels.profileViews}: {performance.monthlySummary.profile_views.toLocaleString()}
+          </Text>
+          <Text style={[styles.businessPerformanceLabel, isDarkMode ? styles.darkMutedText : null]}>
+            {labels.contactActions}: {performance.monthlySummary.contact_clicks.toLocaleString()}
+          </Text>
+        </View>
+      ) : null}
+      {suggestion ? <SecondaryButton isDarkMode={isDarkMode} label={suggestion} onPress={onSuggestion} /> : null}
     </View>
   );
 }
@@ -10076,6 +10360,8 @@ function FeedScreen({
   onOpenMessages,
   onPostAsBusinessChange,
   onPostKindChange,
+  onSearchDraftOpened,
+  openSearchDraft,
   onRequireSignIn,
   onToggleLike,
   onUpdateComment,
@@ -10106,6 +10392,8 @@ function FeedScreen({
   onOpenMessages: () => void;
   onPostAsBusinessChange: (value: boolean) => void;
   onPostKindChange: (value: "post" | "request") => void;
+  onSearchDraftOpened: () => void;
+  openSearchDraft: boolean;
   onRequireSignIn: () => void;
   onToggleLike: (post: MobileFeedPost) => Promise<void> | void;
   onUpdateComment: (
@@ -10122,6 +10410,12 @@ function FeedScreen({
   unreadMessageCount: number;
 }) {
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  useEffect(() => {
+    if (openSearchDraft && session) {
+      setIsComposerOpen(true);
+      onSearchDraftOpened();
+    }
+  }, [openSearchDraft, onSearchDraftOpened, session]);
 
   function openComposer() {
     if (!session) {
@@ -11329,6 +11623,7 @@ function FeedPostModal({
                                 </View>
                               ) : null}
                               {isRequestAuthor &&
+                              !comment.helpful_at &&
                               !isOwnComment ? (
                                 <Pressable
                                   accessibilityLabel={labels.feedMarkHelpful}
@@ -11907,6 +12202,7 @@ function ProfileScreen({
   onProfileSave,
   onProfilePanelChange,
   onRemoveSavedSearch,
+  onOpenSavedSearch,
   onShareBusiness,
   onEnablePushNotifications,
   onShowWalkthrough,
@@ -11950,6 +12246,7 @@ function ProfileScreen({
   onProfileSave: (input: ProfileUpdateInput) => Promise<UserProfile>;
   onProfilePanelChange: (panel: ProfilePanel) => void;
   onRemoveSavedSearch: (savedSearch: SavedSearch) => Promise<void> | void;
+  onOpenSavedSearch: (savedSearch: SavedSearch) => void;
   onShareBusiness: (business: Business) => Promise<void>;
   onEnablePushNotifications: () => Promise<void>;
   onShowWalkthrough: () => void;
@@ -12464,15 +12761,18 @@ function ProfileScreen({
                     size={17}
                     strokeWidth={2.5}
                   />
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      styles.savedSearchRowText,
-                      isDarkMode ? styles.darkText : null,
-                    ]}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => onOpenSavedSearch(savedSearch)}
+                    style={styles.savedSearchOpenButton}
                   >
-                    {getSavedSearchDescription(savedSearch, locale, labels)}
-                  </Text>
+                    <Text
+                      numberOfLines={2}
+                      style={[styles.savedSearchRowText, isDarkMode ? styles.darkText : null]}
+                    >
+                      {getSavedSearchDescription(savedSearch, locale, labels)}
+                    </Text>
+                  </Pressable>
                   <Pressable
                     accessibilityLabel={labels.removeSavedSearch}
                     accessibilityRole="button"
@@ -13008,6 +13308,7 @@ function BusinessCardLogo({
 function PublicContentCard({
   business,
   canViewContacts,
+  footer,
   isDarkMode,
   item,
   labels,
@@ -13018,6 +13319,7 @@ function PublicContentCard({
 }: {
   business: Business;
   canViewContacts: boolean;
+  footer?: ReactNode;
   isDarkMode: boolean;
   item: BusinessContentItem;
   labels: Record<string, string>;
@@ -13046,17 +13348,18 @@ function PublicContentCard({
   const hasLockedContacts =
     !canViewContacts && Boolean(item.location || item.linkUrl);
 
-  return (
+  const cardStyle = [
+    styles.contentItemCard,
+    presentation === "event" ? styles.eventContentCard : null,
+    isDarkMode ? styles.darkSettingRow : null,
+    presentation === "event" && isDarkMode ? styles.darkEventContentCard : null,
+  ];
+  const content = (
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
       disabled={!onPress}
       onPress={onPress}
-      style={[
-        styles.contentItemCard,
-        presentation === "event" ? styles.eventContentCard : null,
-        isDarkMode ? styles.darkSettingRow : null,
-        presentation === "event" && isDarkMode ? styles.darkEventContentCard : null,
-      ]}
+      style={footer ? undefined : cardStyle}
     >
       {coverImageUrl ? (
         <Image
@@ -13168,6 +13471,7 @@ function PublicContentCard({
       </View>
     </Pressable>
   );
+  return footer ? <View style={cardStyle}>{content}{footer}</View> : content;
 }
 
 function AnnouncementCenter({
@@ -13178,6 +13482,7 @@ function AnnouncementCenter({
   locale,
   onDismiss,
   onDismissAll,
+  onOpenFeedThread,
 }: {
   announcements: AppAnnouncement[];
   hasTopNotificationPrompt: boolean;
@@ -13186,9 +13491,11 @@ function AnnouncementCenter({
   locale: Locale;
   onDismiss: (announcementId: string) => void;
   onDismissAll: () => void;
+  onOpenFeedThread: (postId: string) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const latestAnnouncement = announcements[0];
+  const generalCount = announcements.filter((announcement) => !announcement.postId).length;
 
   useEffect(() => {
     if (announcements.length === 0) {
@@ -13312,13 +13619,20 @@ function AnnouncementCenter({
                   >
                     {announcement.title[locale]}
                   </Text>
-                  <Text style={[styles.modalBody, isDarkMode ? styles.darkMutedText : null]}>
+                  {announcement.body[locale] ? <Text style={[styles.modalBody, isDarkMode ? styles.darkMutedText : null]}>
                     {announcement.body[locale]}
-                  </Text>
+                  </Text> : null}
                   <Pressable
-                    accessibilityLabel={labels.dismiss}
+                    accessibilityLabel={announcement.postId ? labels.feed : labels.dismiss}
                     accessibilityRole="button"
-                    onPress={() => onDismiss(announcement.id)}
+                    onPress={() => {
+                      if (announcement.postId) {
+                        setIsOpen(false);
+                        onOpenFeedThread(announcement.postId);
+                      } else {
+                        onDismiss(announcement.id);
+                      }
+                    }}
                     style={[
                       styles.announcementReadButton,
                       isDarkMode ? styles.darkIconBox : null,
@@ -13330,14 +13644,14 @@ function AnnouncementCenter({
                         isDarkMode ? styles.darkText : null,
                       ]}
                     >
-                      {labels.dismiss}
+                      {announcement.postId ? (locale === "uk" ? "Відкрити допис" : "Open thread") : labels.dismiss}
                     </Text>
                   </Pressable>
                 </View>
               ))}
             </ScrollView>
 
-            {announcements.length > 1 ? (
+            {generalCount > 1 && generalCount === announcements.length ? (
               <SecondaryButton
                 label={labels.dismissAll}
                 onPress={() => {
@@ -14745,6 +15059,7 @@ function CategoryPicker({
 
 function LocationPicker({
   allowAll,
+  compact = false,
   isDarkMode,
   isResolvingCurrentLocation = false,
   labels,
@@ -14755,6 +15070,7 @@ function LocationPicker({
   value,
 }: {
   allowAll?: boolean;
+  compact?: boolean;
   isDarkMode: boolean;
   isResolvingCurrentLocation?: boolean;
   labels: Record<string, string>;
@@ -14765,10 +15081,18 @@ function LocationPicker({
   value: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const typedCity = compact ? draft.trim() : "";
+  const matchingCities = typedCity
+    ? citySuggestions.filter((city) => normalize(city).includes(normalize(typedCity)))
+    : citySuggestions;
+  const customCity = typedCity && !matchingCities.length ? typedCity : "";
+  const iconColor = isDarkMode ? "#E5E5EA" : "#6E6E73";
   const options = [
     ...(allowAll ? [labels.allCanada] : []),
     ...(showMyLocation ? [labels.myLocation] : []),
-    ...citySuggestions,
+    ...matchingCities,
+    ...(customCity ? [customCity] : []),
   ];
 
   async function handleSelect(nextLocation: string) {
@@ -14795,7 +15119,23 @@ function LocationPicker({
 
   return (
     <>
-      <View style={styles.locationPickerRow}>
+      {compact ? (
+        <Pressable
+          accessibilityLabel={`${labels.chooseLocation}, ${value || labels.allCanada}`}
+          accessibilityRole="button"
+          onPress={() => {
+            setDraft("");
+            setIsOpen(true);
+          }}
+          style={[styles.locationPickerChip, isDarkMode ? styles.darkIconBox : null]}
+        >
+          <MapPin color={iconColor} size={15} strokeWidth={2.4} />
+          <Text numberOfLines={1} style={[styles.locationPickerChipText, isDarkMode ? styles.darkText : null]}>
+            {value || labels.allCanada}
+          </Text>
+          <ChevronDown color={iconColor} size={15} />
+        </Pressable>
+      ) : <View style={styles.locationPickerRow}>
         <TextInput
           autoCapitalize="words"
           onChangeText={onChange}
@@ -14819,7 +15159,7 @@ function LocationPicker({
         >
           <MapPin color={isDarkMode ? "#E5E5EA" : "#6E6E73"} size={20} strokeWidth={2.5} />
         </Pressable>
-      </View>
+      </View>}
 
       <Modal
         animationType="slide"
@@ -14863,8 +15203,25 @@ function LocationPicker({
             </View>
             <ScrollView
               contentContainerStyle={styles.locationPickerList}
+              keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator
             >
+              {compact ? (
+                <TextInput
+                  accessibilityLabel={labels.city}
+                  autoCapitalize="words"
+                  onChangeText={setDraft}
+                  onSubmitEditing={() => {
+                    const match = matchingCities.find((city) => normalize(city) === normalize(typedCity));
+                    if (typedCity) void handleSelect(match ?? (matchingCities.length === 1 ? matchingCities[0] : typedCity));
+                  }}
+                  placeholder={labels.city}
+                  placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+                  returnKeyType="search"
+                  style={[styles.input, isDarkMode ? styles.darkInput : null]}
+                  value={draft}
+                />
+              ) : null}
               {options.map((location) => {
                 const isCurrentLocationOption = location === labels.myLocation;
                 const selectedValue =
@@ -17064,46 +17421,19 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     lineHeight: 19,
   },
-  clearFiltersButton: {
+  resultsActionButton: {
     alignItems: "center",
     backgroundColor: "#FFFFFF",
     borderColor: "#E5E5EA",
     borderRadius: 999,
     borderWidth: 1,
-    flexDirection: "row",
-    gap: 5,
-    minHeight: 32,
-    paddingHorizontal: 10,
-  },
-  clearFiltersButtonText: {
-    color: "#6E6E73",
-    fontSize: 12,
-    fontWeight: "900",
-  },
-  saveSearchButton: {
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderColor: "#E5E5EA",
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 5,
-    maxWidth: 156,
-    minHeight: 32,
-    paddingHorizontal: 10,
+    height: 40,
+    justifyContent: "center",
+    width: 40,
   },
   saveSearchButtonActive: {
     backgroundColor: "#111111",
     borderColor: "#111111",
-  },
-  saveSearchButtonText: {
-    color: "#111111",
-    flexShrink: 1,
-    fontSize: 12,
-    fontWeight: "900",
-  },
-  saveSearchButtonTextActive: {
-    color: "#FFFFFF",
   },
   cardHeader: {
     alignItems: "center",
@@ -18293,32 +18623,6 @@ const styles = StyleSheet.create({
   eventContentImage: {
     aspectRatio: 1.22,
   },
-  eventSettingsBody: {
-    gap: 14,
-    padding: 16,
-    paddingBottom: 24,
-  },
-  eventSettingsHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 18,
-    paddingTop: 16,
-  },
-  eventSettingsSheet: {
-    backgroundColor: "#FFFFFF",
-    borderColor: "#E5E5EA",
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
-    borderWidth: 1,
-    elevation: 16,
-    marginHorizontal: 0,
-    overflow: "hidden",
-    shadowColor: "#111111",
-    shadowOffset: { height: -8, width: 0 },
-    shadowOpacity: 0.18,
-    shadowRadius: 28,
-  },
   eventsHeader: {
     alignItems: "center",
     flexDirection: "row",
@@ -18327,15 +18631,99 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 4,
   },
-  eventsSettingsButton: {
-    alignItems: "center",
-    backgroundColor: "#FFFEFB",
-    borderColor: "#D8CFC2",
-    borderRadius: 999,
+  eventFilters: {
+    backgroundColor: "#F3EEE6",
+    borderColor: "#E4DDD2",
+    borderRadius: 16,
     borderWidth: 1,
-    height: 40,
+    flexDirection: "row",
+    gap: 4,
+    marginHorizontal: 12,
+    padding: 4,
+  },
+  eventFilterTab: {
+    alignItems: "center",
+    borderRadius: 12,
+    flex: 1,
     justifyContent: "center",
-    width: 40,
+    minHeight: 44,
+    paddingHorizontal: 5,
+    paddingVertical: 6,
+  },
+  eventFilterSelected: {
+    backgroundColor: "#111111",
+  },
+  darkEventFilterSelected: {
+    backgroundColor: "#F5F5F7",
+  },
+  eventFilterSelectedText: {
+    color: "#FFFFFF",
+  },
+  eventFilterInactiveText: {
+    color: "#58565B",
+  },
+  eventFilterText: {
+    textAlign: "center",
+  },
+  eventDateRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 16,
+  },
+  eventLocationText: {
+    color: "#6E6E73",
+    flexShrink: 1,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  eventsEmptyCard: {
+    backgroundColor: "#FFFEFB",
+    borderColor: "#E4DDD2",
+    borderRadius: 18,
+    borderWidth: 1,
+    marginHorizontal: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  eventEmptyAction: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    gap: 6,
+    minHeight: 44,
+    paddingVertical: 6,
+  },
+  eventCardActions: {
+    alignItems: "center",
+    borderColor: "#E4DDD2",
+    borderTopWidth: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+  },
+  darkEventCardActions: {
+    borderColor: "#3A3A3C",
+  },
+  eventSaveAction: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 7,
+    minHeight: 44,
+    paddingVertical: 5,
+  },
+  eventReminderAction: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    minHeight: 44,
+  },
+  eventControlText: {
+    color: "#111111",
+    fontSize: 13,
+    fontWeight: "800",
+    lineHeight: 18,
   },
   contentDetailImageFrame: {
     alignSelf: "center",
@@ -18724,15 +19112,25 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   keywordCompletionPrompt: {
-    alignItems: "flex-start",
+    alignItems: "center",
     backgroundColor: "#FFFEFB",
     borderColor: "#E4DDD2",
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
-    gap: 12,
+    gap: 10,
     marginHorizontal: 12,
-    padding: 16,
+    padding: 12,
+  },
+  dashboardHintIcon: {
+    alignItems: "center",
+    backgroundColor: "#F3EEE6",
+    borderColor: "#DED5C8",
+    borderRadius: 11,
+    borderWidth: 1,
+    height: 36,
+    justifyContent: "center",
+    width: 36,
   },
   keywordCompletionText: {
     color: "#6E6E73",
@@ -19787,6 +20185,25 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 52,
   },
+  locationPickerChip: {
+    alignItems: "center",
+    backgroundColor: "#FFFEFB",
+    borderColor: "#E4DDD2",
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    maxWidth: "64%",
+    minHeight: 44,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  locationPickerChipText: {
+    color: "#111111",
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: "800",
+  },
   locationPickerInput: {
     flex: 1,
   },
@@ -19965,6 +20382,11 @@ const styles = StyleSheet.create({
   savedSearchList: {
     gap: 8,
   },
+  savedSearchOpenButton: {
+    alignSelf: "stretch",
+    flex: 1,
+    justifyContent: "center",
+  },
   savedSearchRemoveButton: {
     alignItems: "center",
     backgroundColor: "#F5F5F7",
@@ -19989,9 +20411,9 @@ const styles = StyleSheet.create({
   },
   savedSearchRowText: {
     color: "#111111",
-    flex: 1,
     fontSize: 13,
     fontWeight: "800",
+    includeFontPadding: false,
     lineHeight: 18,
   },
   metaRow: {
@@ -20636,24 +21058,28 @@ const styles = StyleSheet.create({
     backgroundColor: "#6E6E73",
     borderRadius: 8,
     color: "#FFFFFF",
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: "900",
     overflow: "hidden",
     paddingHorizontal: 10,
     paddingVertical: 5,
+    textAlign: "center",
   },
   resultsHeader: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 10,
-    justifyContent: "space-between",
+    gap: 8,
     paddingHorizontal: 16,
   },
-  resultsHeaderActions: {
-    alignItems: "center",
-    flexDirection: "row",
-    flexShrink: 0,
-    gap: 8,
+  resultsTitle: {
+    flex: 1,
+  },
+  askCommunityAction: {
+    marginHorizontal: 12,
+  },
+  askCommunityActionWithRecovery: {
+    marginHorizontal: 28,
   },
   safeArea: {
     backgroundColor: "#F7F3EC",

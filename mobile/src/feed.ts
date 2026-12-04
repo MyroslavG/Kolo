@@ -61,17 +61,18 @@ export type MobileFeedPost = FeedPostRow & {
   likeCount: number;
 };
 
-export async function fetchMobileFeedPosts() {
+export async function fetchMobileFeedPosts(postId?: string) {
   if (!isSupabaseConfigured) {
     return [] as MobileFeedPost[];
   }
 
-  const { data: posts, error } = await supabase
+  const query = supabase
     .from("feed_posts")
     .select("*")
-    .eq("status", "published")
-    .order("created_at", { ascending: false })
-    .limit(50);
+    .eq("status", "published");
+  const { data: posts, error } = await (postId
+    ? query.eq("id", postId)
+    : query.order("created_at", { ascending: false }).limit(50));
 
   if (error) {
     throw error;

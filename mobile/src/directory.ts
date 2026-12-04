@@ -4,6 +4,7 @@ import {
   validateRequiredBusinessKeywords,
 } from "./businessKeywords";
 import { getPublicBusinessContentItems } from "./contentVisibility";
+import type { OwnerMonthlySummary } from "../../shared/retention";
 import { getSearchIntentWithQueryRules } from "./search-relevance";
 import type {
   Business,
@@ -123,6 +124,7 @@ export type BusinessOwnerPerformance = {
   profileViews: number;
   referralVisits: number;
   uniqueProfileViewers: number;
+  monthlySummary: OwnerMonthlySummary | null;
 };
 
 export type BusinessSearchMatch = {
@@ -429,10 +431,13 @@ export async function fetchOwnerBusinessPerformance(businessId: string) {
     return null;
   }
 
-  const { data, error } = await supabase.rpc("get_owner_business_performance", {
-    period_days: 30,
-    target_business_id: businessId,
-  });
+  const [{ data, error }, monthly] = await Promise.all([
+    supabase.rpc("get_owner_business_performance", {
+      period_days: 30,
+      target_business_id: businessId,
+    }),
+    supabase.rpc("get_kolo_owner_monthly_summary", { target_business_id: businessId }),
+  ]);
 
   if (error) {
     throw error;
@@ -450,6 +455,7 @@ export async function fetchOwnerBusinessPerformance(businessId: string) {
     profileViews: Number(metrics.profile_views ?? 0),
     referralVisits: Number(metrics.referral_visits ?? 0),
     uniqueProfileViewers: Number(metrics.unique_profile_viewers ?? 0),
+    monthlySummary: (monthly.data?.[0] as OwnerMonthlySummary | undefined) ?? null,
   } satisfies BusinessOwnerPerformance;
 }
 

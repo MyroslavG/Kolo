@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   BarChart3,
   CalendarDays,
+  ChevronRight,
   DollarSign,
   Edit3,
   ExternalLink,
@@ -47,6 +48,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Locale } from "@/lib/i18n";
 import { parseBusinessKeywords } from "@/lib/business-keywords";
+import { formatOwnerSummaryMonth, getOwnerPerformanceSuggestion, type OwnerMonthlySummary } from "../../shared/retention";
 import type {
   BusinessContentType,
   BusinessRegistrationStatus,
@@ -75,6 +77,7 @@ type DashboardBusinessEditorProps = {
   contentItems: BusinessContentRow[];
   locale: Locale;
   performance?: BusinessPerformance;
+  monthlySummary?: OwnerMonthlySummary;
   publishedBusiness?: PublishedBusiness;
   verifiedBusiness?: PublishedBusiness;
   registration: Registration;
@@ -96,9 +99,6 @@ const text = {
       "Додайте 3-10 слів або фраз, за якими клієнти можуть знайти ваш бізнес.",
     keywordsHint:
       "нігті, манікюр, ремонт iPhone",
-    keywordCompletionTitle: "Допоможіть клієнтам знайти вас",
-    keywordCompletionText:
-      "Додайте щонайменше 3 ключові слова через «Редагувати», щоб бізнес з'являвся за потрібними запитами.",
     edit: "Редагувати",
     editTitle: "Редагувати профіль бізнесу",
     logoFile: "Логотип",
@@ -119,6 +119,7 @@ const text = {
     approved: "Опубліковано",
     rejected: "Відхилено",
     reviewed: "Коментар адміністратора",
+    contacts: "Контакти",
     noContact: "Контакти ще не додані",
     services: "Послуги",
     events: "Події",
@@ -182,9 +183,6 @@ const text = {
       "Add 3-10 words or phrases customers can use to find your business.",
     keywordsHint:
       "nails, manicure, iPhone repair",
-    keywordCompletionTitle: "Help customers find you",
-    keywordCompletionText:
-      "Use Edit to add at least 3 search keywords so your business can appear for relevant searches.",
     edit: "Edit",
     editTitle: "Edit business profile",
     logoFile: "Logo",
@@ -205,6 +203,7 @@ const text = {
     approved: "Published",
     rejected: "Rejected",
     reviewed: "Admin note",
+    contacts: "Contact information",
     noContact: "No contact details yet",
     services: "Services",
     events: "Events",
@@ -266,6 +265,7 @@ export function DashboardBusinessEditor({
   contentItems,
   locale,
   performance,
+  monthlySummary,
   publishedBusiness,
   verifiedBusiness,
   registration,
@@ -282,13 +282,24 @@ export function DashboardBusinessEditor({
     ? registration.category_slug
     : "other";
   const [categorySlug, setCategorySlug] = useState(initialCategorySlug);
+  const [isProfileEditorOpen, setIsProfileEditorOpen] = useState(false);
   const category = categories.find(
     (candidate) => candidate.slug === registration.category_slug,
   );
   const logoUrl = registration.logo_url ?? publishedBusiness?.logo_url ?? "";
-  const hasContact = Boolean(
-    registration.phone || registration.website || registration.instagram,
-  );
+  const contacts = [
+    { icon: Phone, label: labels.phone, value: registration.phone },
+    {
+      icon: Globe,
+      label: labels.website,
+      value: registration.website && formatExternalUrl(registration.website),
+    },
+    {
+      icon: Instagram,
+      label: labels.instagram,
+      value: registration.instagram && formatInstagramHandle(registration.instagram),
+    },
+  ].filter(({ value }) => Boolean(value));
   const keywordCount = parseBusinessKeywords(registration.keywords).length;
   const needsKeywordCompletion = keywordCount < 3 || keywordCount > 10;
   const serviceItems = contentItems.filter(
@@ -296,6 +307,11 @@ export function DashboardBusinessEditor({
   );
   const eventItems = contentItems.filter(
     (item) => item.content_type === "event",
+  );
+  const performanceSuggestion = needsKeywordCompletion ? null : getOwnerPerformanceSuggestion(
+    eventItems.some((event) => event.status === "published" && Boolean(event.starts_at) &&
+      new Date(event.starts_at ?? "").getTime() > Date.now()),
+    locale,
   );
   const productItems = contentItems.filter(
     (item) => item.content_type === "product",
@@ -342,40 +358,30 @@ export function DashboardBusinessEditor({
           </div>
         </div>
 
-        <div className="grid gap-5 p-5 lg:grid-cols-[1fr_280px]">
-          <div className="grid gap-4">
+        <div className="grid items-start gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+          <div className="grid min-w-0 gap-4">
             <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">
               {registration.description}
             </p>
 
-            <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
-              {hasContact ? (
-                <>
-                  {registration.phone ? (
-                    <span className="flex items-center gap-2 rounded-md border bg-background p-3">
-                      <Phone className="h-4 w-4 text-primary" />
-                      {registration.phone}
-                    </span>
-                  ) : null}
-                  {registration.website ? (
-                    <span className="flex items-center gap-2 truncate rounded-md border bg-background p-3">
-                      <Globe className="h-4 w-4 text-primary" />
-                      {formatExternalUrl(registration.website)}
-                    </span>
-                  ) : null}
-                  {registration.instagram ? (
-                    <span className="flex items-center gap-2 rounded-md border bg-background p-3">
-                      <Instagram className="h-4 w-4 text-primary" />
-                      {formatInstagramHandle(registration.instagram)}
-                    </span>
-                  ) : null}
-                </>
+            <section className="rounded-lg border bg-background/70 p-4">
+              <h3 className="text-base font-black">{labels.contacts}</h3>
+              {contacts.length > 0 ? (
+                <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
+                  {contacts.map(({ icon: Icon, label, value }) => (
+                    <div className="min-w-0 rounded-md bg-muted/50 px-3 py-2.5" key={label}>
+                      <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                        <Icon aria-hidden="true" className="size-4 shrink-0" />
+                        {label}
+                      </dt>
+                      <dd className="mt-1 text-sm font-semibold [overflow-wrap:anywhere]">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
               ) : (
-                <span className="rounded-md border bg-background p-3">
-                  {labels.noContact}
-                </span>
+                <p className="mt-2 text-sm text-muted-foreground">{labels.noContact}</p>
               )}
-            </div>
+            </section>
 
             {registration.review_note ? (
               <p className="rounded-lg border bg-muted/70 p-4 text-sm leading-6">
@@ -383,37 +389,20 @@ export function DashboardBusinessEditor({
                 {registration.review_note}
               </p>
             ) : null}
-          </div>
-
-          <aside className="grid content-start gap-3 rounded-lg border bg-background/70 p-4">
             {verifiedBusiness ? (
-              <BusinessPerformanceCard locale={locale} performance={performance} />
-            ) : null}
-            {verifiedBusiness ? (
-              <BusinessReferralKit
-                business={{
-                  city: verifiedBusiness.city,
-                  id: verifiedBusiness.id,
-                  name: verifiedBusiness.name,
-                  slug: verifiedBusiness.slug,
-                }}
+              <BusinessPerformanceCard
                 locale={locale}
+                performance={performance}
+                monthlySummary={monthlySummary}
+                suggestion={performanceSuggestion?.label}
+                eventSectionId={performanceSuggestion?.panel === "events" ? `events-${registration.id}` : undefined}
+                onEdit={() => setIsProfileEditorOpen(true)}
               />
             ) : null}
-            {needsKeywordCompletion ? (
-              <div className="rounded-md border border-primary/20 bg-primary/10 p-3">
-                <div className="flex items-start gap-2">
-                  <SearchCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                  <div>
-                    <p className="text-sm font-black">{labels.keywordCompletionTitle}</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                      {labels.keywordCompletionText}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-            <Dialog>
+          </div>
+
+          <aside className="grid min-w-0 gap-3">
+            <Dialog open={isProfileEditorOpen} onOpenChange={setIsProfileEditorOpen}>
               <DialogTrigger asChild>
                 <Button className="w-full justify-center" type="button">
                   <Edit3 className="h-4 w-4" />
@@ -645,6 +634,35 @@ export function DashboardBusinessEditor({
                 </Link>
               </Button>
             ) : null}
+            {needsKeywordCompletion ? (
+              <button
+                type="button"
+                onClick={() => setIsProfileEditorOpen(true)}
+                className="flex w-full items-center gap-3 rounded-lg border bg-card p-3 text-left transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-foreground">
+                  <SearchCheck className="size-4" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-black">{labels.keywords}</span>
+                  <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+                    {locale === "uk" ? "3–10 слів або фраз, за якими вас знайдуть." : "3–10 words or phrases customers can search for."}
+                  </span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              </button>
+            ) : null}
+            {verifiedBusiness ? (
+              <BusinessReferralKit
+                business={{
+                  city: verifiedBusiness.city,
+                  id: verifiedBusiness.id,
+                  name: verifiedBusiness.name,
+                  slug: verifiedBusiness.slug,
+                }}
+                locale={locale}
+              />
+            ) : null}
           </aside>
         </div>
         <div className="border-t bg-background/55 p-5">
@@ -681,9 +699,17 @@ export function DashboardBusinessEditor({
 function BusinessPerformanceCard({
   locale,
   performance,
+  monthlySummary,
+  suggestion,
+  eventSectionId,
+  onEdit,
 }: {
   locale: Locale;
   performance?: BusinessPerformance;
+  monthlySummary?: OwnerMonthlySummary;
+  suggestion?: string;
+  eventSectionId?: string;
+  onEdit: () => void;
 }) {
   const labels = text[locale];
   const formatter = new Intl.NumberFormat(locale === "uk" ? "uk-UA" : "en-CA");
@@ -711,27 +737,48 @@ function BusinessPerformanceCard({
   ];
 
   return (
-    <section className="rounded-lg border border-primary/20 bg-primary/5 p-4">
-      <div className="flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-          <BarChart3 className="h-5 w-5" />
-        </span>
-        <div>
-          <h3 className="text-base font-black">{labels.performanceTitle}</h3>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            {labels.performanceDescription}
-          </p>
-        </div>
-      </div>
-      <div className="mt-4 grid grid-cols-2 gap-2">
+    <section className="rounded-lg border bg-background/70 p-4">
+      <h3 className="text-base font-black">{labels.performanceTitle}</h3>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+        {labels.performanceDescription}
+      </p>
+      <dl className="mt-3 grid gap-2 min-[360px]:grid-cols-2 md:grid-cols-4">
         {metrics.map(({ icon: Icon, label, value }) => (
-          <div className="rounded-md border bg-background/80 p-3" key={label}>
-            <Icon className="h-4 w-4 text-primary" />
-            <p className="mt-2 text-xl font-black">{formatter.format(value)}</p>
-            <p className="mt-1 text-xs leading-4 text-muted-foreground">{label}</p>
+          <div className="flex min-w-0 flex-col gap-1.5 rounded-md bg-muted/50 p-3" key={label}>
+            <dt className="text-xs font-medium leading-4 text-muted-foreground [overflow-wrap:anywhere]">{label}</dt>
+            <dd className="order-first flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <span className="min-w-0 text-2xl font-black leading-none tabular-nums [overflow-wrap:anywhere]">
+                {formatter.format(value)}
+              </span>
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            </dd>
           </div>
         ))}
-      </div>
+      </dl>
+      {monthlySummary ? (
+        <div className="mt-4 grid gap-1.5 border-t pt-3 text-sm">
+          <h4 className="font-bold">{formatOwnerSummaryMonth(monthlySummary.month_start, locale)}</h4>
+          <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+            <div className="flex items-baseline gap-2">
+              <dt className="text-muted-foreground">{labels.profileViews}</dt>
+              <dd className="font-bold tabular-nums">{formatter.format(monthlySummary.profile_views)}</dd>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <dt className="text-muted-foreground">{labels.contactActions}</dt>
+              <dd className="font-bold tabular-nums">{formatter.format(monthlySummary.contact_clicks)}</dd>
+            </div>
+          </dl>
+        </div>
+      ) : null}
+      {suggestion && eventSectionId ? (
+        <Button variant="outline" className="mt-3 h-auto whitespace-normal text-left" asChild>
+          <a href={`#${eventSectionId}`}>{suggestion}</a>
+        </Button>
+      ) : suggestion ? (
+        <Button type="button" variant="outline" className="mt-3 h-auto whitespace-normal text-left" onClick={onEdit}>
+          {suggestion}
+        </Button>
+      ) : null}
     </section>
   );
 }
@@ -845,7 +892,7 @@ function ContentColumn({
   }, [router, state.ok]);
 
   return (
-    <section className="rounded-lg border bg-card p-4 shadow-sm">
+    <section id={type === "event" ? `events-${registrationId}` : undefined} className="scroll-mt-24 rounded-lg border bg-card p-4 shadow-sm">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-black">{title}</h3>

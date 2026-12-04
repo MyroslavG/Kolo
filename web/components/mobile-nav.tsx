@@ -6,6 +6,7 @@ import {
   BarChart3,
   Bell,
   BriefcaseBusiness,
+  CalendarDays,
   ClipboardList,
   Grid3X3,
   LayoutDashboard,
@@ -61,6 +62,11 @@ export function MobileNav({
       href: "/feed",
       icon: MessageCircle,
       label: labels.feed,
+    },
+    {
+      href: "/events",
+      icon: CalendarDays,
+      label: locale === "uk" ? "Події" : "Events",
     },
     {
       href: "/register",

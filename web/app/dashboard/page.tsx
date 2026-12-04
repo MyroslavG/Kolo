@@ -47,6 +47,8 @@ type KoloPointsEntry = Pick<
 >;
 type OwnerBusinessPerformance =
   Database["public"]["Functions"]["get_owner_business_performance"]["Returns"][number];
+type OwnerMonthlySummary =
+  Database["public"]["Functions"]["get_kolo_owner_monthly_summary"]["Returns"][number];
 
 type OwnerProfile = {
   avatarUrl: string;
@@ -129,6 +131,7 @@ export default async function DashboardPage() {
     string,
     OwnerBusinessPerformance
   >();
+  const monthlyByRegistrationId = new Map<string, OwnerMonthlySummary>();
   const contentItemsByRegistrationId = new Map<string, BusinessContentRow[]>();
   let profile: ProfileRow | null = null;
   let savedBusinesses: Business[] = [];
@@ -210,14 +213,20 @@ export default async function DashboardPage() {
         (verifiedOwnedBusinesses ?? [])
           .filter((business) => business.registration_id)
           .map(async (business) => {
-            const { data } = await supabase.rpc("get_owner_business_performance", {
-              period_days: 30,
-              target_business_id: business.id,
-            });
+            const [performance, monthly] = await Promise.all([
+              supabase.rpc("get_owner_business_performance", {
+                period_days: 30,
+                target_business_id: business.id,
+              }),
+              supabase.rpc("get_kolo_owner_monthly_summary", { target_business_id: business.id }),
+            ]);
+            if (business.registration_id && monthly.data?.[0]) {
+              monthlyByRegistrationId.set(business.registration_id, monthly.data[0]);
+            }
 
             return [
               business.registration_id as string,
-              data?.[0] ?? null,
+              performance.data?.[0] ?? null,
             ] as const;
           }),
       );
@@ -311,6 +320,7 @@ export default async function DashboardPage() {
                     registration.id,
                   )}
                   performance={performanceByRegistrationId.get(registration.id)}
+                  monthlySummary={monthlyByRegistrationId.get(registration.id)}
                   contentItems={contentItemsByRegistrationId.get(registration.id) ?? []}
                   categories={localizedCategories}
                   cities={localizedCities}

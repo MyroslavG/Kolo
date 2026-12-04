@@ -246,6 +246,13 @@ export default async function AdminAnalyticsPage() {
   }
 
   const summary = getAnalyticsSummary(events);
+  const supabase = await createClient();
+  const { data: retentionRows } = await supabase.rpc("get_kolo_retention_summary");
+  const retentionSummary = retentionRows?.[0];
+  const weekTwoPercent = retentionSummary?.eligible_signups
+    ? Math.round(retentionSummary.week_two_returns / retentionSummary.eligible_signups * 100)
+    : null;
+  const uk = locale === "uk";
   const topCities = getTopSearchValues(events, "city", locale);
   const topCategories = getTopSearchValues(events, "category_slug", locale);
   const contactBreakdown = getContactBreakdown(events);
@@ -431,6 +438,26 @@ export default async function AdminAnalyticsPage() {
                 value={summary.retention.day30}
               />
             </div>
+            {retentionSummary ? (
+              <dl className="mt-5 grid gap-3 border-t pt-4 text-sm">
+                <div>
+                  <dt className="font-black">{uk ? "Повернення на другому тижні" : "Meaningful return in week two"}</dt>
+                  <dd>{weekTwoPercent === null ? "—" : `${weekTwoPercent}% · ${retentionSummary.week_two_returns} / ${retentionSummary.eligible_signups}`}</dd>
+                  <dd className="text-xs text-muted-foreground">
+                    {uk ? "Дні 7–13 після реєстрації. Профіль, контакт, подія або коментар."
+                      : "Days 7–13 after signup. A business profile, contact, event view, or Feed comment."}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt>{uk ? "Запити з відповіддю за 60 днів" : "Requests with a reply in the last 60 days"}</dt>
+                  <dd className="shrink-0 font-black">{retentionSummary.answered_requests} / {retentionSummary.requests}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt>{uk ? "Автори відкрили відповідь" : "Requests reopened by their authors"}</dt>
+                  <dd className="shrink-0 font-black">{retentionSummary.reopened_requests}</dd>
+                </div>
+              </dl>
+            ) : null}
           </CardContent>
         </Card>
 

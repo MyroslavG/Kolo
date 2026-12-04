@@ -3,6 +3,7 @@ import type { Locale } from "./types";
 
 export type AppAnnouncement = {
   id: string;
+  postId?: string;
   badge: Record<Locale, string>;
   title: Record<Locale, string>;
   body: Record<Locale, string>;

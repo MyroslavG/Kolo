@@ -5,6 +5,26 @@ import { redirect } from "next/navigation";
 
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { getFeedThreadHref, isRetentionId } from "../../../shared/retention";
+
+function getFeedReturnPath(formData: FormData, error?: "comment") {
+  const thread = formData.get("returnToPost");
+  const path = isRetentionId(thread) ? getFeedThreadHref(thread) : "/feed";
+  return error ? path + (path.includes("?") ? "&" : "?") + "error=" + error : path;
+}
+
+export async function recordFeedThreadRead(postId: string, commentIds: string[]) {
+  if (!isRetentionId(postId) || !Array.isArray(commentIds) || !isSupabaseConfigured()) return;
+  const visibleCommentIds = commentIds.slice(0, 1000).filter(isRetentionId);
+  if (!visibleCommentIds.length) return;
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("mark_feed_activity_read", {
+    target_post_id: postId,
+    visible_comment_ids: visibleCommentIds,
+  });
+  if (!error) revalidatePath("/feed");
+}
 
 export async function createFeedPost(formData: FormData) {
   const body = String(formData.get("body") ?? "").trim();
@@ -65,12 +85,9 @@ export async function markFeedCommentHelpful(formData: FormData) {
     target_comment_id: commentId,
   });
 
-  if (error) {
-    redirect("/feed?error=comment");
-  }
-
+  if (error) redirect(getFeedReturnPath(formData, "comment"));
   revalidatePath("/feed");
-  redirect("/feed");
+  redirect(getFeedReturnPath(formData));
 }
 
 export async function updateFeedPost(formData: FormData) {
@@ -193,7 +210,7 @@ export async function createFeedComment(formData: FormData) {
   const body = String(formData.get("body") ?? "").trim();
 
   if (!postId || !body || body.length > 1000) {
-    redirect("/feed?error=comment");
+    redirect(getFeedReturnPath(formData, "comment"));
   }
 
   if (!isSupabaseConfigured()) {
@@ -214,12 +231,9 @@ export async function createFeedComment(formData: FormData) {
     target_post_id: postId,
   });
 
-  if (error) {
-    redirect("/feed?error=comment");
-  }
-
+  if (error) redirect(getFeedReturnPath(formData, "comment"));
   revalidatePath("/feed");
-  redirect("/feed");
+  redirect(getFeedReturnPath(formData));
 }
 
 export async function updateFeedComment(formData: FormData) {
@@ -227,7 +241,7 @@ export async function updateFeedComment(formData: FormData) {
   const body = String(formData.get("body") ?? "").trim();
 
   if (!commentId || !body || body.length > 1000) {
-    redirect("/feed?error=comment");
+    redirect(getFeedReturnPath(formData, "comment"));
   }
 
   if (!isSupabaseConfigured()) {
@@ -250,11 +264,11 @@ export async function updateFeedComment(formData: FormData) {
     .eq("author_id", user.id);
 
   if (error) {
-    redirect("/feed?error=comment");
+    redirect(getFeedReturnPath(formData, "comment"));
   }
 
   revalidatePath("/feed");
-  redirect("/feed");
+  redirect(getFeedReturnPath(formData));
 }
 
 export async function deleteFeedComment(formData: FormData) {
@@ -280,7 +294,7 @@ export async function deleteFeedComment(formData: FormData) {
     .eq("author_id", user.id);
 
   revalidatePath("/feed");
-  redirect("/feed");
+  redirect(getFeedReturnPath(formData));
 }
 
 function isMissingRpcError(error: { code?: string; message?: string }) {

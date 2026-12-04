@@ -11,14 +11,17 @@ import {
 import { Button } from "@/components/ui/button";
 import type { Announcement } from "@/lib/announcements";
 import type { Locale } from "@/lib/i18n";
+import { getFeedActivityTitle, getFeedThreadHref, type FeedActivity } from "../../shared/retention";
 
 type UpdateNotificationsProps = {
   announcements: Announcement[];
+  feedActivity: FeedActivity[];
   locale: Locale;
 };
 
 export function UpdateNotifications({
   announcements,
+  feedActivity,
   locale,
 }: UpdateNotificationsProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -46,7 +49,7 @@ export function UpdateNotifications({
           empty: "No new updates.",
           title: "Updates",
         };
-  const count = visibleAnnouncements.length;
+  const count = visibleAnnouncements.length + feedActivity.length;
 
   function dismissAnnouncement(id: string) {
     setVisibleAnnouncements((currentAnnouncements) =>
@@ -112,8 +115,21 @@ export function UpdateNotifications({
           </div>
 
           <div className="max-h-[60vh] overflow-y-auto p-2">
-            {visibleAnnouncements.length > 0 ? (
-              visibleAnnouncements.map((announcement) => (
+            {feedActivity.map((activity) => (
+              <Link
+                key={activity.id}
+                href={getFeedThreadHref(activity.post_id, activity.comment_id)}
+                className="mb-2 block rounded-md border bg-card p-3 text-sm font-black hover:bg-muted"
+                onClick={() => setIsOpen(false)}
+                prefetch={false}
+              >
+                <span className="mb-1 block text-xs text-muted-foreground">
+                  {locale === "uk" ? "Стрічка" : "Feed"}
+                </span>
+                {getFeedActivityTitle(activity.kind, locale)}
+              </Link>
+            ))}
+            {visibleAnnouncements.map((announcement) => (
                 <article
                   className="grid gap-3 rounded-md border bg-card p-3 shadow-sm"
                   key={announcement.id}
@@ -151,12 +167,12 @@ export function UpdateNotifications({
                     {labels.dismiss}
                   </Button>
                 </article>
-              ))
-            ) : (
+              ))}
+            {count === 0 ? (
               <p className="rounded-md bg-muted/60 px-3 py-6 text-center text-sm font-semibold text-muted-foreground">
                 {labels.empty}
               </p>
-            )}
+            ) : null}
           </div>
 
           {visibleAnnouncements.length > 1 ? (

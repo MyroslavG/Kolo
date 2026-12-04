@@ -10,6 +10,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { UpdateNotifications } from "@/components/update-notifications";
 import { Button } from "@/components/ui/button";
 import { getVisibleAnnouncements } from "@/lib/announcements";
+import { getUnreadFeedActivity } from "@/lib/retention";
 import { categories, cities } from "@/lib/data";
 import {
   copy,
@@ -31,9 +32,9 @@ export async function SiteHeader({ locale }: SiteHeaderProps) {
     ? await Promise.all([getCurrentUser(), isCurrentUserAdmin()])
     : [null, false];
   const isSignedIn = Boolean(user);
-  const announcements = isSignedIn
-    ? await getVisibleAnnouncements(user?.id)
-    : [];
+  const [announcements, feedActivity] = user
+    ? await Promise.all([getVisibleAnnouncements(user.id), getUnreadFeedActivity(user.id)])
+    : [[], []];
   const localizedCities = localizeCities(cities, locale).map((city) => ({
     ...city,
     summary: "",
@@ -76,12 +77,16 @@ export async function SiteHeader({ locale }: SiteHeaderProps) {
           <Button asChild className="hidden sm:inline-flex" variant="ghost" size="sm">
             <Link href="/feed">{labels.header.feed}</Link>
           </Button>
+          <Button asChild className="hidden xl:inline-flex" variant="ghost" size="sm">
+            <Link href="/events">{locale === "uk" ? "Події" : "Events"}</Link>
+          </Button>
           <Button asChild className="hidden sm:inline-flex" variant="outline" size="sm">
             <Link href="/register">{labels.header.listBusiness}</Link>
           </Button>
           {isSignedIn ? (
             <UpdateNotifications
               announcements={announcements}
+              feedActivity={feedActivity}
               locale={locale}
             />
           ) : null}
@@ -98,6 +103,7 @@ export async function SiteHeader({ locale }: SiteHeaderProps) {
           {isSignedIn ? (
             <UpdateNotifications
               announcements={announcements}
+              feedActivity={feedActivity}
               locale={locale}
             />
           ) : null}

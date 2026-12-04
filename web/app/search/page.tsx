@@ -394,6 +394,17 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
                 {labels.noResultsText as string}
               </p>
+              {hasSearchIntent ? (
+                <Button asChild className="mt-5">
+                  <Link href={`/feed?${new URLSearchParams({
+                    ask: "1",
+                    q: query?.trim() || localizedCategory?.name || "",
+                    city: localizedCity?.name || near || "",
+                  })}`}>
+                    {locale === "uk" ? "Запитати у спільноти" : "Ask the community"}
+                  </Link>
+                </Button>
+              ) : null}
               {recoverySuggestions.length ? (
                 <div className="mx-auto mt-5 max-w-lg border-t pt-5">
                   <p className="text-sm font-black">

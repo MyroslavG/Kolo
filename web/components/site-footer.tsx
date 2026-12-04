@@ -35,6 +35,9 @@ export function SiteFooter({ locale }: SiteFooterProps) {
             {labels.text}
           </p>
           <div className="mt-4 flex flex-wrap gap-4">
+            <Link className="inline-flex text-sm font-bold text-muted-foreground hover:text-foreground" href="/events">
+              {locale === "uk" ? "Події" : "Events"}
+            </Link>
             <Link
               className="inline-flex text-sm font-bold text-muted-foreground transition hover:text-foreground"
               href="/support"
