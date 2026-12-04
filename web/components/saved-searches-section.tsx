@@ -1,4 +1,5 @@
 import { BellRing, X } from "lucide-react";
+import Link from "next/link";
 
 import { removeSavedSearch } from "@/app/dashboard/actions";
 import { Button } from "@/components/ui/button";
@@ -6,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { localizeCategory, type Locale } from "@/lib/i18n";
 import type { Database } from "@/lib/supabase/database.types";
 import type { Category } from "@/lib/types";
+import { getSavedSearchHref } from "@/lib/retention";
 
 type SavedSearch = Database["public"]["Tables"]["saved_searches"]["Row"];
 
@@ -19,12 +21,12 @@ const text = {
     remove: "Прибрати пошук",
   },
   en: {
-    title: "Збережені пошуки",
+    title: "Saved searches",
     intro:
-      "Отримуйте push-сповіщення, коли з'являється новий відповідний бізнес, товар, послуга або подія.",
-    empty: "Збережіть пошук, щоб не пропустити нові відповідності.",
-    localOnly: "Лише локальні",
-    remove: "Прибрати пошук",
+      "Get notified when a matching business, product, service, or event is published.",
+    empty: "Save a search to keep up with new matches.",
+    localOnly: "Local only",
+    remove: "Remove search",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -53,9 +55,9 @@ export function SavedSearchesSection({
             <Card className="border-border/80 bg-card shadow-none" key={search.id}>
               <CardContent className="flex min-h-14 items-center gap-3 p-3">
                 <BellRing className="h-4 w-4 shrink-0 text-primary" strokeWidth={2.5} />
-                <p className="min-w-0 flex-1 text-sm font-bold leading-5">
+                <Link href={getSavedSearchHref(search)} className="min-w-0 flex-1 text-sm font-bold leading-5 hover:underline">
                   {getSavedSearchLabel(search, categories, locale, labels.localOnly)}
-                </p>
+                </Link>
                 <form action={removeSavedSearch}>
                   <input name="savedSearchId" type="hidden" value={search.id} />
                   <Button

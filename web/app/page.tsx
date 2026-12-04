@@ -28,6 +28,7 @@ import { getRequestLocale } from "@/lib/locale";
 import { isKoloSummerPartyVisible } from "@/lib/official-events";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import type { Business } from "@/lib/types";
+import { HomeRetention } from "@/components/home-retention";
 
 export default async function HomePage() {
   const locale = await getRequestLocale();
@@ -78,6 +79,7 @@ export default async function HomePage() {
               />
             </div>
             <HomeStoryStrip businesses={featuredBusinesses} locale={locale} />
+            {user ? <div className="mt-5"><HomeRetention userId={user.id} locale={locale} /></div> : null}
             <div className="mt-5 flex flex-wrap gap-2">
               {localizedCities.map((city) => (
                 <Link

@@ -24,6 +24,7 @@ import {
 } from "@/app/feed/actions";
 import { BusinessLogo } from "@/components/business-logo";
 import { FeedPostBody } from "@/components/feed-post-body";
+import { FeedThreadRead } from "@/components/feed-thread-read";
 import { RoboBroCampaignCard } from "@/components/robobro-campaign-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ import { copy, type Locale } from "@/lib/i18n";
 import { getRequestLocale } from "@/lib/locale";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { cn } from "@/lib/utils";
+import { getFeedThreadHref, getRecommendationDraft, isRetentionId } from "../../../shared/retention";
 
 export const metadata: Metadata = {
   title: "Feed",
@@ -116,6 +118,10 @@ const text = {
 type FeedPageProps = {
   searchParams?: Promise<{
     error?: string;
+    post?: string;
+    ask?: string;
+    q?: string;
+    city?: string;
   }>;
 };
 
@@ -125,9 +131,17 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
   const common = copy[locale].common;
   const user = await getCurrentUser();
   const resolvedSearchParams = searchParams ? await searchParams : {};
+  const threadId = isRetentionId(resolvedSearchParams.post) ? resolvedSearchParams.post : undefined;
+  const fromSearch = !threadId && resolvedSearchParams.ask === "1";
+  const query = typeof resolvedSearchParams.q === "string" ? resolvedSearchParams.q.slice(0, 120) : "";
+  const city = typeof resolvedSearchParams.city === "string" ? resolvedSearchParams.city.slice(0, 120) : "";
+  const requestDraft = fromSearch ? getRecommendationDraft(query, city, locale) : undefined;
+  const signInPath = fromSearch
+    ? "/feed?" + new URLSearchParams({ ask: "1", q: query, city })
+    : threadId ? getFeedThreadHref(threadId) : "/feed";
   const [posts, ownedBusinesses] = await Promise.all([
-    getFeedPosts(),
-    user ? getOwnedFeedBusinesses(user.id) : Promise.resolve([]),
+    getFeedPosts(threadId),
+    user && !threadId ? getOwnedFeedBusinesses(user.id) : Promise.resolve([]),
   ]);
 
   return (
@@ -140,9 +154,11 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
         <p className="mt-3 text-muted-foreground">{labels.intro}</p>
       </div>
 
-      <div className="mb-5">
+      {threadId ? <Link className="mb-5 inline-block text-sm font-bold underline" href="/feed">
+        {locale === "uk" ? "До стрічки" : "Back to Feed"}
+      </Link> : <div className="mb-5">
         <RoboBroCampaignCard locale={locale} placement="feed" />
-      </div>
+      </div>}
 
       {resolvedSearchParams.error ? (
         <Card className="mb-4 border-destructive/35 bg-destructive/10">
@@ -154,7 +170,7 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
         </Card>
       ) : null}
 
-      {user ? (
+      {user && !threadId ? (
         <Card className="mb-5 border-border bg-card shadow-sm">
           <CardContent className="grid gap-4 p-4 md:p-5">
             <div className="flex items-center gap-3">
@@ -168,8 +184,9 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
                 </p>
               </div>
             </div>
-            <form action={createFeedPost} className="grid gap-3">
+            <form action={createFeedPost} className="grid gap-3" key={requestDraft ?? "post"}>
               <Textarea
+                defaultValue={requestDraft}
                 maxLength={2000}
                 name="body"
                 placeholder={labels.composerPlaceholder}
@@ -182,6 +199,7 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
                     <select
                       className="h-10 rounded-md border border-input bg-background px-3 text-sm font-bold text-foreground shadow-sm"
                       name="postKind"
+                      defaultValue={fromSearch ? "request" : "post"}
                     >
                       <option value="post">{labels.postTypePost}</option>
                       <option value="request">{labels.postTypeRequest}</option>
@@ -213,7 +231,7 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
             </form>
           </CardContent>
         </Card>
-      ) : (
+      ) : !user ? (
         <Card className="mb-5 border-border bg-card shadow-sm">
           <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -223,12 +241,16 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
               </p>
             </div>
             <form action={signInWithGoogle}>
-              <input type="hidden" name="next" value="/feed" />
+              <input type="hidden" name="next" value={signInPath} />
               <Button type="submit">{labels.signIn}</Button>
             </form>
           </CardContent>
         </Card>
-      )}
+      ) : null}
+
+      {threadId && user && posts[0] ? (
+        <FeedThreadRead postId={threadId} commentIds={posts[0].comments.map((comment) => comment.id)} />
+      ) : null}
 
       {posts.length ? (
         <div className="grid gap-4">
@@ -239,6 +261,7 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
               labels={labels}
               locale={locale}
               post={post}
+              isThread={Boolean(threadId)}
               userId={user?.id ?? null}
             />
           ))}
@@ -247,8 +270,10 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
         <Card className="border-dashed bg-card/80">
           <CardContent className="grid gap-3 p-8 text-center">
             <MessageCircle className="mx-auto h-10 w-10 text-primary" />
-            <h2 className="text-2xl font-black">{labels.emptyTitle}</h2>
-            <p className="text-sm text-muted-foreground">{labels.emptyText}</p>
+            <h2 className="text-2xl font-black">{threadId
+              ? (locale === "uk" ? "Допис недоступний" : "This post is unavailable")
+              : labels.emptyTitle}</h2>
+            {!threadId ? <p className="text-sm text-muted-foreground">{labels.emptyText}</p> : null}
             <Button asChild className="mx-auto mt-2" variant="outline">
               <Link href="/search">{common.search}</Link>
             </Button>
@@ -261,12 +286,14 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
 
 function FeedPostCard({
   canInteract,
+  isThread,
   labels,
   locale,
   post,
   userId,
 }: {
   canInteract: boolean;
+  isThread: boolean;
   labels: Record<string, string>;
   locale: Locale;
   post: FeedPost;
@@ -383,10 +410,12 @@ function FeedPostCard({
               {post.likedByCurrentUser ? labels.liked : labels.like}
             </Button>
           </form>
-          <Badge variant="outline" className="h-9 px-3">
-            <MessageCircle className="mr-1.5 h-4 w-4" />
-            {post.commentCount} {labels.comments}
-          </Badge>
+          <Button variant="outline" size="sm" asChild>
+            <Link href={getFeedThreadHref(post.id)}>
+              <MessageCircle className="h-4 w-4" />
+              {post.commentCount} {labels.comments}
+            </Link>
+          </Button>
         </div>
 
         {post.comments.length ? (
@@ -401,8 +430,9 @@ function FeedPostCard({
 
               return (
               <div
-                className="rounded-md border bg-background px-3 py-2 text-sm"
+                className="scroll-mt-24 rounded-md border bg-background px-3 py-2 text-sm"
                 key={comment.id}
+                id={`comment-${comment.id}`}
               >
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-black">
@@ -424,6 +454,7 @@ function FeedPostCard({
                 {canMarkHelpful ? (
                   <form action={markFeedCommentHelpful} className="mt-3">
                     <input type="hidden" name="commentId" value={comment.id} />
+                    {isThread ? <input type="hidden" name="returnToPost" value={post.id} /> : null}
                     <Button size="sm" type="submit" variant="secondary">
                       <Sparkles className="h-4 w-4" />
                       {labels.markHelpful}
@@ -438,6 +469,7 @@ function FeedPostCard({
                       </summary>
                       <form action={updateFeedComment} className="mt-2 grid gap-2">
                         <input type="hidden" name="commentId" value={comment.id} />
+                        {isThread ? <input type="hidden" name="returnToPost" value={post.id} /> : null}
                         <Textarea
                           defaultValue={comment.body}
                           maxLength={1000}
@@ -451,6 +483,7 @@ function FeedPostCard({
                     </details>
                     <form action={deleteFeedComment}>
                       <input type="hidden" name="commentId" value={comment.id} />
+                      {isThread ? <input type="hidden" name="returnToPost" value={post.id} /> : null}
                       <Button size="sm" type="submit" variant="outline">
                         {labels.delete}
                       </Button>
@@ -466,6 +499,7 @@ function FeedPostCard({
         {canInteract ? (
           <form action={createFeedComment} className="flex gap-2">
             <input type="hidden" name="postId" value={post.id} />
+            {isThread ? <input type="hidden" name="returnToPost" value={post.id} /> : null}
             <input
               className={cn(
                 "h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm shadow-sm outline-none ring-offset-background placeholder:text-muted-foreground focus:border-primary/45 focus:ring-2 focus:ring-ring/25",

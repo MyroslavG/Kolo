@@ -26,18 +26,19 @@ export type FeedComment = FeedCommentRow & {
   author: FeedAuthor | null;
 };
 
-export async function getFeedPosts() {
+export async function getFeedPosts(postId?: string) {
   if (!isSupabaseConfigured()) {
     return [] as FeedPost[];
   }
 
   const supabase = await createClient();
-  const { data: posts, error } = await supabase
+  const query = supabase
     .from("feed_posts")
     .select("*")
-    .eq("status", "published")
-    .order("created_at", { ascending: false })
-    .limit(50);
+    .eq("status", "published");
+  const { data: posts, error } = await (postId
+    ? query.eq("id", postId)
+    : query.order("created_at", { ascending: false }).limit(50));
 
   if (error || !posts?.length) {
     return [];

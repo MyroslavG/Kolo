@@ -1,3 +1,5 @@
+import type { FeedActivity, HomeUpdate, OwnerMonthlySummary, SavedEvent } from "../../../shared/retention";
+
 export type Json =
   | string
   | number
@@ -77,6 +79,18 @@ export type OutreachProspectPriority = "low" | "medium" | "high";
 export type Database = {
   public: {
     Tables: {
+      feed_activity: {
+        Row: FeedActivity;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      saved_events: {
+        Row: SavedEvent;
+        Insert: Pick<SavedEvent, "user_id" | "content_item_id"> & { reminder_enabled?: boolean };
+        Update: Partial<Pick<SavedEvent, "reminder_enabled">>;
+        Relationships: [];
+      };
       profiles: {
         Row: {
           id: string;
@@ -1018,6 +1032,25 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      get_kolo_home_updates: { Args: never; Returns: HomeUpdate[] };
+      get_kolo_owner_monthly_summary: {
+        Args: { target_business_id: string };
+        Returns: OwnerMonthlySummary[];
+      };
+      get_kolo_retention_summary: {
+        Args: never;
+        Returns: {
+          eligible_signups: number;
+          week_two_returns: number;
+          requests: number;
+          answered_requests: number;
+          reopened_requests: number;
+        }[];
+      };
+      mark_feed_activity_read: {
+        Args: { target_post_id: string; visible_comment_ids: string[] };
+        Returns: undefined;
+      };
       claim_business_with_token: {
         Args: {
           invite_token: string;
