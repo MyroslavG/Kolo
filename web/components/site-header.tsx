@@ -1,6 +1,7 @@
-import Link from "next/link";
-import Image from "next/image";
-import { Search } from "lucide-react";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { HeaderSignIn } from "@/components/header-sign-in";
+
+import { KoloLogo } from "@/components/kolo-logo";
 
 import { AuthMenu } from "@/components/auth-menu";
 import { LanguageToggle } from "@/components/language-toggle";
@@ -20,6 +21,7 @@ import {
 } from "@/lib/i18n";
 import { getCurrentUser, isCurrentUserAdmin } from "@/lib/supabase/auth";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { cn } from "@/lib/utils";
 
 type SiteHeaderProps = {
   locale: Locale;
@@ -42,71 +44,66 @@ export async function SiteHeader({ locale }: SiteHeaderProps) {
   const localizedCategories = localizeCategories(categories, locale);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/50 bg-background/80 backdrop-blur-xl dark:border-white/10">
-      <div className="container flex h-16 items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-2" aria-label={labels.header.ariaHome}>
-          <span className="grid h-9 w-9 place-items-center overflow-hidden rounded-md border bg-card shadow-sm">
-            <Image
-              alt=""
-              className="h-7 w-7 object-contain dark:invert"
-              height={28}
-              priority
-              src="/kolo-logo.png"
-              width={28}
-            />
-          </span>
-          <span className="text-lg font-black tracking-normal">
-            Kolo
-          </span>
+    <header className="sticky top-0 z-40 flex h-16 items-end px-3 sm:px-5">
+      <div className="relative isolate mx-auto flex h-14 w-full max-w-[1110px] items-center gap-2 rounded-full border border-white/70 bg-white/80 pl-3 pr-2 text-[#211529] shadow-[0_5px_22px_#2115291a,inset_0_1px_1px_#ffffff80] before:absolute before:inset-0 before:-z-10 before:rounded-full before:backdrop-blur-2xl before:backdrop-saturate-150 sm:gap-4 sm:pl-4 dark:border-white/15 dark:bg-[#211529]/80 dark:text-white">
+        <Link
+          href="/"
+          className="shrink-0 rounded-full [&_img]:h-9 [&_img]:w-9 sm:[&_img]:h-10 sm:[&_img]:w-10"
+          aria-label={labels.header.ariaHome}
+        >
+          <KoloLogo priority />
         </Link>
-        <div className="hidden min-w-0 flex-1 lg:block lg:max-w-sm">
-          <SearchLauncher
-            categories={localizedCategories}
-            cities={localizedCities}
-            locale={locale}
-            tone="header"
-          />
+        <div className="mr-auto min-w-0 max-w-sm flex-1">
+          <div className="header-search">
+            <SearchLauncher
+              categories={localizedCategories}
+              cities={localizedCities}
+              locale={locale}
+              className="border-foreground/10 bg-background/60 font-medium shadow-none"
+              tone="header"
+            />
+          </div>
         </div>
-        <div className="hidden items-center gap-2 sm:flex">
-          <Button asChild className="hidden sm:inline-flex lg:hidden" variant="ghost" size="sm">
-            <Link href="/search">
-              <Search className="h-4 w-4" />
-              {labels.common.search}
-            </Link>
-          </Button>
-          <Button asChild className="hidden sm:inline-flex" variant="ghost" size="sm">
+        <nav className="hidden items-center gap-1 md:flex lg:gap-2">
+          <Button asChild className="rounded-full" variant="ghost" size="sm">
             <Link href="/feed">{labels.header.feed}</Link>
           </Button>
-          <Button asChild className="hidden xl:inline-flex" variant="ghost" size="sm">
+          <Button asChild className="rounded-full" variant="ghost" size="sm">
             <Link href="/events">{locale === "uk" ? "Події" : "Events"}</Link>
           </Button>
-          <Button asChild className="hidden sm:inline-flex" variant="outline" size="sm">
+          <Button asChild className="rounded-full" size="sm" variant="brand">
             <Link href="/register">{labels.header.listBusiness}</Link>
           </Button>
-          {isSignedIn ? (
-            <UpdateNotifications
-              announcements={announcements}
-              feedActivity={feedActivity}
+        </nav>
+        {isSignedIn ? (
+          <UpdateNotifications
+            announcements={announcements}
+            feedActivity={feedActivity}
+            locale={locale}
+          />
+        ) : null}
+        <div
+          className={cn(
+            "hidden items-center gap-1 [&_a]:rounded-full [&_button]:rounded-full",
+            isSignedIn ? "xl:flex" : "md:flex",
+          )}
+        >
+          {!isAdmin ? (
+            <AuthMenu
+              isAdmin={isAdmin}
+              isSignedIn={isSignedIn}
               locale={locale}
+              supabaseConfigured={supabaseConfigured}
             />
           ) : null}
-          <AuthMenu
-            isAdmin={isAdmin}
-            isSignedIn={isSignedIn}
-            locale={locale}
-            supabaseConfigured={supabaseConfigured}
-          />
           <LanguageToggle locale={locale} />
           <ThemeToggle locale={locale} />
         </div>
-        <div className="flex items-center gap-2 sm:hidden">
-          {isSignedIn ? (
-            <UpdateNotifications
-              announcements={announcements}
-              feedActivity={feedActivity}
-              locale={locale}
-            />
-          ) : null}
+        {/* The drawer also holds the admin tools, which exceed the desktop bar width. */}
+        {!isSignedIn && supabaseConfigured ? (
+          <HeaderSignIn locale={locale} label={labels.header.signIn} mobile />
+        ) : null}
+        <div className={cn(!isAdmin && (isSignedIn ? "xl:hidden" : "md:hidden"))}>
           <MobileNav
             isAdmin={isAdmin}
             isSignedIn={isSignedIn}

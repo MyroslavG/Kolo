@@ -1,8 +1,12 @@
 "use client";
 
-import Link from "next/link";
-import Image from "next/image";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { HeaderSignIn } from "@/components/header-sign-in";
+import { useState } from "react";
+import { KoloLogo } from "@/components/kolo-logo";
 import {
+  ArrowLeft,
+  ChevronRight,
   BarChart3,
   Bell,
   BriefcaseBusiness,
@@ -10,10 +14,10 @@ import {
   ClipboardList,
   Grid3X3,
   LayoutDashboard,
-  LogIn,
   LogOut,
   Menu,
   MessageCircle,
+  Newspaper,
   RadioTower,
   Search,
   SearchCheck,
@@ -21,7 +25,7 @@ import {
   UsersRound,
 } from "lucide-react";
 
-import { signInWithGoogle, signOut } from "@/app/auth/actions";
+import { signOut } from "@/app/auth/actions";
 import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -30,7 +34,6 @@ import {
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
@@ -52,6 +55,18 @@ export function MobileNav({
   const labels = copy[locale].header;
   const common = copy[locale].common;
 
+  const [adminOpen, setAdminOpen] = useState(false);
+  const adminItems = [
+    { href: "/admin/registrations", icon: ShieldCheck, label: labels.admin },
+    { href: "/admin/users", icon: UsersRound, label: labels.adminUsers },
+    { href: "/admin/notifications", icon: Bell, label: labels.adminNotifications },
+    { href: "/admin/analytics", icon: BarChart3, label: labels.adminAnalytics },
+    { href: "/admin/search-quality", icon: SearchCheck, label: labels.adminSearchQuality },
+    { href: "/admin/media", icon: RadioTower, label: labels.adminMedia },
+    { href: "/admin/coverage", icon: Grid3X3, label: labels.adminCoverage },
+    { href: "/admin/prospects", icon: ClipboardList, label: labels.adminProspects },
+  ];
+
   const navItems = [
     {
       href: "/search",
@@ -60,7 +75,7 @@ export function MobileNav({
     },
     {
       href: "/feed",
-      icon: MessageCircle,
+      icon: Newspaper,
       label: labels.feed,
     },
     {
@@ -89,188 +104,79 @@ export function MobileNav({
   }
 
   return (
-    <Dialog>
+    <Dialog onOpenChange={() => setAdminOpen(false)}>
       <DialogTrigger asChild>
         <Button
           aria-label={labels.menu}
-          className="sm:hidden"
+          className="rounded-full"
           size="icon"
           variant="ghost"
         >
           <Menu className="h-5 w-5" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="left-auto right-0 top-0 h-dvh w-[min(92vw,24rem)] max-w-none translate-x-0 translate-y-0 gap-0 rounded-none border-y-0 border-l bg-background/95 p-0 shadow-2xl backdrop-blur-xl data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right">
-        <div className="flex h-full min-h-0 flex-col">
-          <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-5">
-            <DialogTitle className="flex items-center gap-2 text-xl font-black">
-              <span className="grid h-9 w-9 place-items-center overflow-hidden rounded-md border bg-card shadow-sm">
-                <Image
-                  alt=""
-                  className="h-7 w-7 object-contain dark:invert"
-                  height={28}
-                  src="/kolo-logo.png"
-                  width={28}
-                />
-              </span>
-              Kolo
-            </DialogTitle>
-            <DialogDescription>{labels.mobileMenuDescription}</DialogDescription>
-          </DialogHeader>
-
-          <nav
-            aria-label={labels.ariaNav}
-            className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto overscroll-contain px-4 py-5"
-          >
-            {navItems.map((item) => {
-              const Icon = item.icon;
-
-              return (
-                <DialogClose asChild key={item.href}>
-                  <Link
-                    className="group flex min-h-12 items-center gap-3 rounded-md border border-border/70 bg-card px-4 text-sm font-black text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-soft"
-                    href={item.href}
-                  >
-                    <span className="grid h-9 w-9 place-items-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-white/70 group-hover:text-hover-blue-foreground dark:group-hover:bg-white/10">
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    {item.label}
-                  </Link>
-                </DialogClose>
-              );
-            })}
-
-            {isAdmin ? (
-              <>
-                <DialogClose asChild>
-                  <Link
-                    className="group flex min-h-12 items-center gap-3 rounded-md border border-border/70 bg-card px-4 text-sm font-black text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-soft"
-                    href="/admin/registrations"
-                  >
-                    <span className="grid h-9 w-9 place-items-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-white/70 group-hover:text-hover-blue-foreground dark:group-hover:bg-white/10">
-                      <ShieldCheck className="h-4 w-4" />
-                    </span>
-                    {labels.admin}
-                  </Link>
-                </DialogClose>
-                <DialogClose asChild>
-                  <Link
-                    className="group flex min-h-12 items-center gap-3 rounded-md border border-border/70 bg-card px-4 text-sm font-black text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-soft"
-                    href="/admin/users"
-                  >
-                    <span className="grid h-9 w-9 place-items-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-white/70 group-hover:text-hover-blue-foreground dark:group-hover:bg-white/10">
-                      <UsersRound className="h-4 w-4" />
-                    </span>
-                    {labels.adminUsers}
-                  </Link>
-                </DialogClose>
-                <DialogClose asChild>
-                  <Link
-                    className="group flex min-h-12 items-center gap-3 rounded-md border border-border/70 bg-card px-4 text-sm font-black text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-soft"
-                    href="/admin/notifications"
-                  >
-                    <span className="grid h-9 w-9 place-items-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-white/70 group-hover:text-hover-blue-foreground dark:group-hover:bg-white/10">
-                      <Bell className="h-4 w-4" />
-                    </span>
-                    {labels.adminNotifications}
-                  </Link>
-                </DialogClose>
-                <DialogClose asChild>
-                  <Link
-                    className="group flex min-h-12 items-center gap-3 rounded-md border border-border/70 bg-card px-4 text-sm font-black text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-soft"
-                    href="/admin/analytics"
-                  >
-                    <span className="grid h-9 w-9 place-items-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-white/70 group-hover:text-hover-blue-foreground dark:group-hover:bg-white/10">
-                      <BarChart3 className="h-4 w-4" />
-                    </span>
-                    {labels.adminAnalytics}
-                  </Link>
-                </DialogClose>
-                <DialogClose asChild>
-                  <Link
-                    className="group flex min-h-12 items-center gap-3 rounded-md border border-border/70 bg-card px-4 text-sm font-black text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-soft"
-                    href="/admin/search-quality"
-                  >
-                    <span className="grid h-9 w-9 place-items-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-white/70 group-hover:text-hover-blue-foreground dark:group-hover:bg-white/10">
-                      <SearchCheck className="h-4 w-4" />
-                    </span>
-                    {labels.adminSearchQuality}
-                  </Link>
-                </DialogClose>
-                <DialogClose asChild>
-                  <Link
-                    className="group flex min-h-12 items-center gap-3 rounded-md border border-border/70 bg-card px-4 text-sm font-black text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-soft"
-                    href="/admin/media"
-                  >
-                    <span className="grid h-9 w-9 place-items-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-white/70 group-hover:text-hover-blue-foreground dark:group-hover:bg-white/10">
-                      <RadioTower className="h-4 w-4" />
-                    </span>
-                    {labels.adminMedia}
-                  </Link>
-                </DialogClose>
-                <DialogClose asChild>
-                  <Link
-                    className="group flex min-h-12 items-center gap-3 rounded-md border border-border/70 bg-card px-4 text-sm font-black text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-soft"
-                    href="/admin/coverage"
-                  >
-                    <span className="grid h-9 w-9 place-items-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-white/70 group-hover:text-hover-blue-foreground dark:group-hover:bg-white/10">
-                      <Grid3X3 className="h-4 w-4" />
-                    </span>
-                    {labels.adminCoverage}
-                  </Link>
-                </DialogClose>
-                <DialogClose asChild>
-                  <Link
-                    className="group flex min-h-12 items-center gap-3 rounded-md border border-border/70 bg-card px-4 text-sm font-black text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-soft"
-                    href="/admin/prospects"
-                  >
-                    <span className="grid h-9 w-9 place-items-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-white/70 group-hover:text-hover-blue-foreground dark:group-hover:bg-white/10">
-                      <ClipboardList className="h-4 w-4" />
-                    </span>
-                    {labels.adminProspects}
-                  </Link>
-                </DialogClose>
-              </>
-            ) : null}
-          </nav>
-
-          <div className="shrink-0 grid gap-3 border-y border-border/70 px-4 py-4">
-            <div className="flex items-center justify-between gap-3 rounded-md bg-muted/60 px-3 py-3">
-              <span className="text-xs font-black uppercase tracking-widest text-muted-foreground">
-                {labels.language}
-              </span>
-              <LanguageToggle locale={locale} />
-            </div>
-            <div className="flex items-center justify-between gap-3 rounded-md bg-muted/60 px-3 py-3">
-              <span className="text-xs font-black uppercase tracking-widest text-muted-foreground">
-                {labels.appearance}
-              </span>
-              <ThemeToggle locale={locale} />
-            </div>
-          </div>
-
-          <div className="shrink-0 px-4 py-5">
-            {!supabaseConfigured ? (
-              <Button asChild className="w-full" variant="outline">
-                <Link href="/register">{labels.setupSupabase}</Link>
+      <DialogContent className="left-auto right-2 top-2 z-[90] flex max-h-[calc(100dvh-1rem)] [@media(max-height:460px)]:gap-1.5 [@media(max-height:460px)]:py-2 w-[min(24rem,calc(100vw-1rem))] max-w-none translate-x-0 translate-y-0 flex-col gap-3 overflow-y-auto overscroll-contain rounded-[1.75rem] border-0 bg-[#fbf9fc] p-4 text-[#211529] shadow-2xl data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right dark:bg-[#211529] dark:text-white [&>button:last-child]:right-3 [&>button:last-child]:top-3 [&>button:last-child]:grid [&>button:last-child]:size-10 [&>button:last-child]:place-items-center [&>button:last-child]:rounded-full [&>button:last-child]:bg-foreground/5">
+        <DialogTitle className="sr-only">{labels.ariaNav}</DialogTitle>
+        <DialogDescription className="sr-only">{labels.mobileMenuDescription}</DialogDescription>
+        <div className="flex shrink-0 items-center gap-2 pr-10">
+          <DialogClose asChild>
+            <Link href="/" className="mr-auto rounded-full" aria-label={labels.ariaHome}>
+              <KoloLogo />
+            </Link>
+          </DialogClose>
+          <LanguageToggle locale={locale} />
+          <ThemeToggle locale={locale} />
+        </div>
+        <nav aria-label={labels.ariaNav} className="flex shrink-0 flex-col gap-0.5 [@media(max-height:460px)]:[&_a]:min-h-9 [@media(max-height:460px)]:[&_a]:py-1 [@media(max-height:460px)]:[&_a]:text-sm">
+          {isAdmin && adminOpen ? (
+            <button
+              type="button"
+              className="flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-bold text-muted-foreground hover:bg-foreground/5"
+              onClick={() => setAdminOpen(false)}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              {locale === "uk" ? "Назад" : "Back"}
+            </button>
+          ) : null}
+          {(isAdmin && adminOpen ? adminItems : navItems).map(({ href, label, icon: Icon }) => (
+            <DialogClose asChild key={href}>
+              <Link
+                className="group flex min-h-11 items-center gap-3 rounded-2xl px-3 py-2 text-base font-bold tracking-tight transition hover:bg-[#ffd54d] hover:text-[#211529] focus-visible:bg-[#ffd54d] focus-visible:text-[#211529]"
+                href={href}
+              >
+                <Icon className="h-5 w-5 shrink-0" strokeWidth={1.8} aria-hidden />
+                {label}
+                <ChevronRight className="ml-auto h-4 w-4 shrink-0 opacity-45" aria-hidden />
+              </Link>
+            </DialogClose>
+          ))}
+          {isAdmin && !adminOpen ? (
+            <button
+              type="button"
+              onClick={() => setAdminOpen(true)}
+              className="flex min-h-11 items-center gap-3 rounded-2xl px-3 text-base font-bold hover:bg-foreground/5"
+            >
+              <ShieldCheck className="h-5 w-5" />
+              {labels.admin}
+              <ChevronRight className="ml-auto h-4 w-4 opacity-45" />
+            </button>
+          ) : null}
+        </nav>
+        <div className="shrink-0">
+          {!supabaseConfigured ? (
+            <Button asChild className="w-full" variant="outline">
+              <Link href="/register">{labels.setupSupabase}</Link>
+            </Button>
+          ) : isSignedIn ? (
+            <form action={signOut}>
+              <Button className="h-11 w-full rounded-full" type="submit" variant="secondary">
+                <LogOut className="h-4 w-4" />
+                {labels.signOut}
               </Button>
-            ) : isSignedIn ? (
-              <form action={signOut}>
-                <Button className="w-full" type="submit" variant="outline">
-                  <LogOut className="h-4 w-4" />
-                  {labels.signOut}
-                </Button>
-              </form>
-            ) : (
-              <form action={signInWithGoogle}>
-                <input type="hidden" name="next" value="/dashboard" />
-                <Button className="w-full" type="submit">
-                  <LogIn className="h-4 w-4" />
-                  {labels.signIn}
-                </Button>
-              </form>
-            )}
-          </div>
+            </form>
+          ) : (
+            <HeaderSignIn locale={locale} label={labels.signIn} drawer />
+          )}
         </div>
       </DialogContent>
     </Dialog>

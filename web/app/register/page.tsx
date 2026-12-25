@@ -1,21 +1,16 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { CheckCircle2, LockKeyhole, ShieldCheck } from "lucide-react";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { ArrowRight, Search, ShieldCheck, Store } from "lucide-react";
 
 import { signInWithGoogle } from "@/app/auth/actions";
 import { BusinessRegistrationForm } from "@/components/business-registration-form";
-import { Badge } from "@/components/ui/badge";
+import { OwnerHelp } from "@/components/owner-help";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import { categories, cities } from "@/lib/data";
-import {
-  getRequestLocale,
-} from "@/lib/locale";
+import { getRequestLocale } from "@/lib/locale";
 import {
   localizeCategories,
   localizeCities,
-  type Locale,
 } from "@/lib/i18n";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -26,155 +21,67 @@ export const metadata: Metadata = {
     "Submit a business to Kolo for manual verification and approval.",
 };
 
-const text = {
-  uk: {
-    kicker: "Реєстрація бізнесу",
-    title: "Додайте бізнес на перевірку",
-    intro:
-      "Увійдіть через Google, надішліть дані бізнесу, а адміністратор вручну перевірить реєстрацію перед публікацією.",
-    signInTitle: "Спочатку увійдіть",
-    signInText:
-      "Google-вхід прив'язує заявку до власника бізнесу й дозволяє бачити статус перевірки.",
-    signIn: "Увійти через Google",
-    setupTitle: "Supabase ще не налаштовано",
-    setupText:
-      "Додайте змінні середовища Supabase, застосуйте SQL-схему і перезапустіть dev server.",
-    dashboard: "Перейти в кабінет",
-    sideLabel: "Перевірка",
-    steps: [
-      "Надішліть заявку",
-      "Ми перевіримо дані",
-      "Отримаєте рішення",
-      "Бізнес з'явиться на Kolo",
-    ],
-    noteTitle: "Що відбувається далі",
-    noteText:
-      "Після надсилання заявка потрапить на ручну перевірку. Якщо дані підтвердяться, бізнес буде схвалено й додано до Kolo.",
-  },
-  en: {
-    kicker: "Business registration",
-    title: "Submit a business for review",
-    intro:
-      "Sign in with Google, send the business details, and an admin manually verifies the registration before publishing.",
-    signInTitle: "Sign in first",
-    signInText:
-      "Google sign-in ties the request to the business owner and lets them track verification status.",
-    signIn: "Sign in with Google",
-    setupTitle: "Supabase is not configured yet",
-    setupText:
-      "Add Supabase environment variables, apply the SQL schema, and restart the dev server.",
-    dashboard: "Open dashboard",
-    sideLabel: "Verification",
-    steps: [
-      "Submit your request",
-      "We review the details",
-      "You receive a decision",
-      "Your business appears on Kolo",
-    ],
-    noteTitle: "What happens next",
-    noteText:
-      "After you submit, your request goes into manual review. Once the details are confirmed, the business can be approved and added to Kolo.",
-  },
-} satisfies Record<Locale, Record<string, string | string[]>>;
-
 export default async function RegisterBusinessPage() {
   const locale = await getRequestLocale();
-  const labels = text[locale];
+  const uk = locale === "uk";
   const user = await getCurrentUser();
-  const localizedCategories = localizeCategories(categories, locale);
-  const localizedCities = localizeCities(cities, locale);
 
   return (
-    <section className="container py-10 md:py-14">
-      <div className="mb-8 max-w-3xl">
-        <Badge variant="accent">{labels.kicker as string}</Badge>
-        <h1 className="mt-4 text-balance text-4xl font-black tracking-normal md:text-6xl">
-          {labels.title as string}
+    <section className="container max-w-6xl py-6 sm:py-10">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <h1 className="text-4xl font-extrabold leading-tight tracking-[-0.045em] sm:text-5xl">
+          {uk ? "Додати бізнес" : "Add a business"}
         </h1>
-        <p className="mt-4 text-lg leading-8 text-muted-foreground">
-          {labels.intro as string}
-        </p>
+        {user ? <Link href="/dashboard?view=business" className="inline-flex items-center gap-2 py-2 text-sm font-bold hover:underline">
+          {uk ? "Мої бізнеси" : "My businesses"} <ArrowRight className="size-4" />
+        </Link> : null}
       </div>
-
-      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-        <Card className="border-white/70 bg-card/95 shadow-sm dark:border-white/10">
-          <CardContent className="p-5 md:p-7">
-            {!isSupabaseConfigured() ? (
-              <SetupState title={labels.setupTitle as string} text={labels.setupText as string} />
-            ) : user ? (
-              <BusinessRegistrationForm
-                categories={localizedCategories}
-                cities={localizedCities}
-                locale={locale}
-              />
-            ) : (
-              <div className="grid gap-5 py-6 text-center">
-                <LockKeyhole className="mx-auto h-12 w-12 text-primary" />
-                <div>
-                  <h2 className="text-2xl font-black">
-                    {labels.signInTitle as string}
-                  </h2>
-                  <p className="mx-auto mt-2 max-w-md text-muted-foreground">
-                    {labels.signInText as string}
-                  </p>
-                </div>
-                <form action={signInWithGoogle}>
-                  <input type="hidden" name="next" value="/register" />
-                  <Button type="submit" size="lg" className="shadow-glow">
-                    {labels.signIn as string}
-                  </Button>
-                </form>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <aside className="rounded-lg border bg-card p-5 shadow-sm">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-md bg-primary/10 text-primary">
-              <ShieldCheck className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold uppercase text-primary">
-                {labels.sideLabel as string}
-              </p>
-              <h2 className="text-xl font-black">{labels.noteTitle as string}</h2>
+      {!isSupabaseConfigured() ? (
+        <p role="alert">{uk ? "Реєстрація тимчасово недоступна." : "Registration is temporarily unavailable."}</p>
+      ) : user ? (
+        <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <aside className="min-w-0 lg:col-start-2 lg:row-start-1 lg:sticky lg:top-28">
+            <OwnerHelp locale={locale} />
+            <div className="mt-4 hidden rounded-3xl bg-[#f1ebf6] p-5 text-[#211529] dark:bg-[#33243f] dark:text-white lg:block">
+              <ShieldCheck className="size-7" />
+              <h2 className="mt-4 text-xl font-extrabold tracking-tight">{uk ? "Перед публікацією" : "Before publication"}</h2>
+              <p className="mt-2 text-sm leading-6 opacity-80">{uk ? "Ви побачите попередній перегляд і зможете внести зміни. Після надсилання команда Kolo перевірить дані. Статус заявки буде в розділі «Мої бізнеси»." : "Preview your listing and make any edits before submitting. The Kolo team will review it. Track its status under My businesses."}</p>
+            </div>
+          </aside>
+          <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+            <BusinessRegistrationForm categories={localizeCategories(categories, locale)} cities={localizeCities(cities, locale)} locale={locale} />
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="flex flex-col items-start rounded-[1.75rem] bg-[#211529] p-6 text-white sm:p-9">
+            <span className="grid size-14 place-items-center rounded-2xl bg-[#ffd54d] text-[#211529]"><Store className="size-7" /></span>
+            <h2 className="mt-7 text-3xl font-extrabold leading-tight tracking-[-0.035em]">{uk ? "Створити профіль" : "Create a profile"}</h2>
+            <p className="mb-7 mt-3 max-w-md leading-6 text-white/80">
+              {uk ? "Увійдіть через Google, додайте опис і контакти та перегляньте профіль перед надсиланням. Команда Kolo перевірить його перед публікацією." : "Sign in with Google, add your details and preview your profile. The Kolo team reviews each listing before it goes live."}
+            </p>
+            <form action={signInWithGoogle} className="mt-auto w-full">
+              <input type="hidden" name="next" value="/register" />
+              <Button variant="brand" className="min-h-12 w-full whitespace-normal bg-[#ffd54d] text-base text-[#211529] hover:bg-[#ffe384] hover:text-[#211529]" type="submit">
+                {uk ? "Увійти через Google" : "Continue with Google"} <ArrowRight />
+              </Button>
+            </form>
+          </div>
+          <div className="flex flex-col items-start rounded-[1.75rem] bg-[#f1ebf6] p-6 text-[#211529] dark:bg-[#33243f] dark:text-white sm:p-9">
+            <span className="grid size-14 place-items-center rounded-2xl bg-white text-[#211529]"><ShieldCheck className="size-7" /></span>
+            <h2 className="mt-7 text-3xl font-extrabold leading-tight tracking-[-0.035em]">{uk ? "Бізнес уже в Kolo?" : "Already on Kolo?"}</h2>
+            <p className="mb-7 mt-3 max-w-md leading-6 opacity-80">
+              {uk ? "Відкрийте приватне запрошення від Kolo, щоб отримати доступ до профілю. Якщо запрошення немає, знайдіть бізнес і надішліть посилання на нього в підтримку." : "Open your private invitation from Kolo to claim your profile. Need an invitation? Find your listing and send its link to support."}
+            </p>
+            <div className="mt-auto flex w-full flex-wrap items-center gap-x-5 gap-y-3">
+              <Button variant="brand" className="min-h-12 rounded-full px-5" asChild>
+                <Link href="/search?openSearch=1"><Search />{uk ? "Знайти бізнес" : "Find my business"}</Link>
+              </Button>
+              <Link href="/support" className="py-2 text-sm font-bold hover:underline">{uk ? "Підтримка" : "Contact support"}</Link>
             </div>
           </div>
-          <p className="mt-4 text-sm leading-6 text-muted-foreground">
-            {labels.noteText as string}
-          </p>
-          <Separator className="my-5" />
-          <div className="grid gap-3">
-            {(labels.steps as string[]).map((step, index) => (
-              <div key={step} className="flex items-center gap-3 text-sm font-semibold">
-                <span className="grid h-7 w-7 place-items-center rounded-md bg-hover-blue text-hover-blue-foreground">
-                  {index + 1}
-                </span>
-                {step}
-              </div>
-            ))}
-          </div>
-          {user ? (
-            <Button asChild variant="outline" className="mt-6 w-full">
-              <Link href="/dashboard">{labels.dashboard as string}</Link>
-            </Button>
-          ) : null}
-        </aside>
-      </div>
+        </div>
+      )}
     </section>
-  );
-}
-
-function SetupState({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="grid gap-4 py-8 text-center">
-      <CheckCircle2 className="mx-auto h-12 w-12 text-primary" />
-      <h2 className="text-2xl font-black">{title}</h2>
-      <p className="mx-auto max-w-md text-muted-foreground">{text}</p>
-      <code className="mx-auto rounded-md bg-muted px-3 py-2 text-sm">
-        .env.local
-      </code>
-    </div>
   );
 }

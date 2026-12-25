@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { MessageCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,7 @@ export function MessageBusinessButton({
 
   if (isOwner) {
     return (
-      <Button asChild className="w-full" variant="secondary">
+      <Button asChild className="h-11 w-full rounded-full" variant="secondary">
         <Link href="/messages">
           <MessageCircle className="h-4 w-4" />
           {labels.inbox}
@@ -43,26 +43,13 @@ export function MessageBusinessButton({
     );
   }
 
-  if (!isSignedIn) {
-    return (
-      <Button asChild className="w-full" variant="secondary">
-        <Link href={`/dashboard?next=${encodeURIComponent(`/business/${slug}`)}`}>
-          <MessageCircle className="h-4 w-4" />
-          {labels.signIn}
-        </Link>
-      </Button>
-    );
-  }
+  const href = `/messages?business=${encodeURIComponent(businessId)}&return=${encodeURIComponent(`/business/${slug}`)}`;
 
   return (
-    <Button asChild className="w-full">
-      <Link
-        href={`/messages?business=${encodeURIComponent(
-          businessId,
-        )}&return=${encodeURIComponent(`/business/${slug}`)}`}
-      >
+    <Button asChild className="h-11 w-full rounded-full" variant={isSignedIn ? "brand" : "secondary"}>
+      <Link href={href}>
         <MessageCircle className="h-4 w-4" />
-        {labels.message}
+        {isSignedIn ? labels.message : labels.signIn}
       </Link>
     </Button>
   );

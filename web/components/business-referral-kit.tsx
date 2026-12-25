@@ -31,27 +31,25 @@ const text = {
     copyLink: "Скопіювати посилання",
     copyPost: "Скопіювати текст",
     copied: "Скопійовано",
-    description:
-      "Створіть персональне посилання та QR-код, щоб ділитися профілем бізнесу в Kolo. Переходи з нього будуть позначені як рекомендація вашого бізнесу.",
+    description: "Надішліть клієнтам посилання або додайте QR-код до візитки.",
     downloadQr: "Завантажити QR-код",
     generate: "Створити посилання та QR-код",
     generatedDescription:
       "Ваше персональне посилання готове. Надішліть його клієнтам або додайте QR-код до матеріалів.",
     share: "Поділитися",
-    title: "Поділіться своїм профілем у Kolo",
+    title: "Посилання й QR-код",
   },
   en: {
     copyLink: "Copy link",
     copyPost: "Copy post text",
     copied: "Copied",
-    description:
-      "Create a personal link and QR code for your Kolo profile. Visits from it will be attributed to your business referral.",
+    description: "Send customers your link or print your QR code on a business card.",
     downloadQr: "Download QR code",
     generate: "Generate link and QR code",
     generatedDescription:
       "Your personal link is ready. Send it to customers or add the QR code to your materials.",
     share: "Share",
-    title: "Share your Kolo profile",
+    title: "Link and QR code",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -111,39 +109,39 @@ export function BusinessReferralKit({
   }
 
   return (
-    <section className="rounded-lg border border-primary/20 bg-primary/5 p-4">
+    <section className="min-w-0 rounded-3xl bg-[#f1ebf6] p-4 text-[#211529] dark:bg-[#33243f] dark:text-white">
       <div className="flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#ffd54d] text-[#211529]">
           <QrCode className="h-5 w-5" />
         </span>
         <div className="min-w-0">
-          <h3 className="text-base font-black">{labels.title}</h3>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          <h3 className="text-lg font-extrabold leading-tight tracking-tight">{labels.title}</h3>
+          <p className="mt-1.5 text-sm leading-6 text-current/75">
             {kit ? labels.generatedDescription : labels.description}
           </p>
         </div>
       </div>
 
       {!kit ? (
-        <Button className="mt-4 w-full" onClick={generateKit} type="button">
+        <Button variant="brand" className="mt-4 h-11 w-full whitespace-normal rounded-full px-2 leading-tight" onClick={generateKit} type="button">
           <QrCode className="h-4 w-4" />
           {labels.generate}
         </Button>
       ) : (
-        <div className="mt-4 grid gap-4">
-          <div className="grid gap-3 sm:grid-cols-[132px_1fr] sm:items-center">
+        <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 [&_button]:h-auto [&_button]:min-h-10 [&_button]:whitespace-normal [&_button]:rounded-full [&_a]:h-auto [&_a]:min-h-10 [&_a]:whitespace-normal [&_a]:rounded-full">
+          <div className="grid min-w-0 grid-cols-1 gap-3">
             {/* The endpoint only accepts Kolo referral URLs and renders the QR locally. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               alt={labels.title}
-              className="mx-auto h-32 w-32 rounded-md border bg-white p-2"
+              className="mx-auto aspect-square w-44 max-w-full rounded-2xl border-0 bg-white p-2"
               src={kit.qrUrl}
             />
-            <div className="grid gap-2">
-              <p className="break-all rounded-md border bg-background px-3 py-2 text-xs leading-5 text-muted-foreground">
+            <div className="grid min-w-0 grid-cols-1 gap-2">
+              <p className="max-h-24 select-all overflow-y-auto break-all rounded-xl border bg-background px-3 py-2 text-xs leading-5 text-muted-foreground">
                 {kit.referralUrl}
               </p>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Button
                   onClick={() => void copy(kit.referralUrl, "link")}
                   size="sm"
@@ -171,7 +169,7 @@ export function BusinessReferralKit({
                   {copied === "message" ? labels.copied : labels.share}
                 </Button>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Button
                   onClick={() => void copy(kit.message, "message")}
                   size="sm"

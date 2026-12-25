@@ -49,5 +49,5 @@ export async function claimBusinessInvite(
   revalidatePath("/dashboard");
   revalidatePath("/admin/registrations");
   revalidatePath("/");
-  redirect(`/dashboard#business-${registrationId}`);
+  redirect(`/dashboard?view=business#business-${registrationId}`);
 }

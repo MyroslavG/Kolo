@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import {
   ArrowRight,
   CalendarDays,
@@ -34,7 +34,7 @@ export function OfficialKoloEventCard({
   const isFull = variant === "full";
 
   return (
-    <article className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow-soft">
+    <article className="overflow-hidden rounded-[1.75rem] border border-foreground/10 bg-card text-card-foreground shadow-sm">
       <div className="grid gap-0 lg:grid-cols-[0.95fr_1.05fr]">
         <div className="relative aspect-[3/2] overflow-hidden">
           <Image
@@ -55,7 +55,7 @@ export function OfficialKoloEventCard({
             {labels.host ? <Badge variant="secondary">{labels.host}</Badge> : null}
           </div>
 
-          <h2 className="mt-5 text-balance text-3xl font-black tracking-normal md:text-5xl">
+          <h2 className="mt-5 text-balance text-3xl font-extrabold tracking-[-0.04em] md:text-5xl">
             {labels.title}
           </h2>
           <p className="mt-4 max-w-2xl text-base leading-7 text-muted-foreground">
@@ -64,12 +64,12 @@ export function OfficialKoloEventCard({
 
           <div className="mt-6 grid gap-3">
             <a
-              className="group flex items-center gap-3 rounded-lg border bg-background px-4 py-3 text-sm font-black transition hover:border-hover-blue-border hover:bg-hover-blue"
+              className="group flex items-center gap-3 rounded-2xl border border-foreground/10 bg-background px-4 py-3 text-sm font-black transition hover:border-hover-blue-border hover:bg-hover-blue"
               href={koloSummerParty.eventbriteUrl}
               rel="noreferrer"
               target="_blank"
             >
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
                 <CalendarDays className="h-5 w-5" />
               </span>
               <span className="min-w-0 flex-1">{labels.date}</span>
@@ -77,12 +77,12 @@ export function OfficialKoloEventCard({
             </a>
 
             <a
-              className="group flex items-center gap-3 rounded-lg border bg-background px-4 py-3 text-sm font-black transition hover:border-hover-blue-border hover:bg-hover-blue"
+              className="group flex items-center gap-3 rounded-2xl border border-foreground/10 bg-background px-4 py-3 text-sm font-black transition hover:border-hover-blue-border hover:bg-hover-blue"
               href={koloSummerParty.mapUrl}
               rel="noreferrer"
               target="_blank"
             >
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
                 <MapPin className="h-5 w-5" />
               </span>
               <span className="min-w-0 flex-1">{labels.location}</span>
@@ -108,7 +108,7 @@ export function OfficialKoloEventCard({
               <div className="grid gap-2 sm:grid-cols-2">
                 {labels.highlights.map((highlight) => (
                   <div
-                    className="flex items-center gap-2 rounded-md bg-secondary px-3 py-2 text-sm font-bold"
+                    className="flex items-center gap-2 rounded-2xl bg-secondary px-3 py-2 text-sm font-bold"
                     key={highlight}
                   >
                     <PartyPopper className="h-4 w-4 text-primary" />
@@ -117,7 +117,7 @@ export function OfficialKoloEventCard({
                 ))}
               </div>
 
-              <div className="rounded-lg border bg-background p-4">
+              <div className="rounded-2xl border border-foreground/10 bg-background p-4">
                 <div className="flex items-start gap-3">
                   <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
                   <div className="space-y-2 text-sm leading-6 text-muted-foreground">
@@ -129,7 +129,7 @@ export function OfficialKoloEventCard({
 
               <div className="flex flex-wrap gap-3">
                 <a
-                  className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-3 text-sm font-black text-primary-foreground transition hover:bg-hover-blue hover:text-hover-blue-foreground"
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-[#ffd54d] px-5 py-3 text-sm font-bold text-[#211529] transition hover:bg-[#ffe384]"
                   href={koloSummerParty.eventbriteUrl}
                   rel="noreferrer"
                   target="_blank"
@@ -138,7 +138,7 @@ export function OfficialKoloEventCard({
                   <ExternalLink className="h-4 w-4" />
                 </a>
                 <a
-                  className="inline-flex items-center justify-center gap-2 rounded-md border bg-background px-4 py-3 text-sm font-black transition hover:border-hover-blue-border hover:bg-hover-blue"
+                  className="inline-flex items-center justify-center gap-2 rounded-full border bg-background px-5 py-3 text-sm font-bold transition hover:border-hover-blue-border hover:bg-hover-blue"
                   href={koloSummerParty.mapUrl}
                   rel="noreferrer"
                   target="_blank"
@@ -151,14 +151,14 @@ export function OfficialKoloEventCard({
           ) : (
             <div className="mt-7 flex flex-wrap gap-3">
               <Link
-                className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-3 text-sm font-black text-primary-foreground transition hover:bg-hover-blue hover:text-hover-blue-foreground"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#ffd54d] px-5 py-3 text-sm font-bold text-[#211529] transition hover:bg-[#ffe384]"
                 href="/events"
               >
                 {labels.details}
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <a
-                className="inline-flex items-center justify-center gap-2 rounded-md border bg-background px-4 py-3 text-sm font-black transition hover:border-hover-blue-border hover:bg-hover-blue"
+                className="inline-flex items-center justify-center gap-2 rounded-full border bg-background px-5 py-3 text-sm font-bold transition hover:border-hover-blue-border hover:bg-hover-blue"
                 href={koloSummerParty.eventbriteUrl}
                 rel="noreferrer"
                 target="_blank"

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { Bookmark } from "lucide-react";
 
 import { toggleSavedBusiness } from "@/app/dashboard/actions";
@@ -42,7 +42,7 @@ export function SaveBusinessButton({
       <Link
         aria-label={label}
         className={buttonClassName}
-        href="/dashboard"
+        href={`/dashboard?next=${encodeURIComponent(`/business/${slug}`)}`}
         title={label}
       >
         <Bookmark

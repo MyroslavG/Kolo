@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -89,6 +89,7 @@ type BusinessContentCardsProps = {
   locale?: Locale;
   nextPath?: string;
   showBusinessName?: boolean;
+  layout?: "grid" | "rail";
 };
 
 function useSharedContentEntry(entries: BusinessContentCardEntry[]) {
@@ -121,19 +122,46 @@ export function BusinessContentCards({
   locale = "uk",
   nextPath = "/",
   showBusinessName = false,
+  layout = "grid",
 }: BusinessContentCardsProps) {
   const [selectedEntry, setSelectedEntry] = useSharedContentEntry(entries);
+  const rail = useRef<HTMLDivElement>(null);
+
+  function scrollPage(direction: number) {
+    const row = rail.current;
+    if (!row) return;
+    const [first, second] = row.children;
+    if (!first || !second) return;
+    const step = second.getBoundingClientRect().left - first.getBoundingClientRect().left;
+    row.scrollBy({
+      left: direction * step,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }
 
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div
+        ref={rail}
+        className={cn(
+          "grid gap-4",
+          layout === "rail"
+            ? "[scrollbar-width:none] snap-x snap-mandatory auto-cols-[80%] grid-flow-col overflow-x-auto overscroll-x-contain pb-3 max-sm:-mx-4 max-sm:scroll-px-4 max-sm:gap-3 max-sm:px-4 sm:auto-cols-[46%] lg:auto-cols-[calc((100%-2rem)/3)]"
+            : "md:grid-cols-2 xl:grid-cols-3",
+        )}
+      >
         {entries.map((entry) => (
           <article
-            className="group overflow-hidden rounded-lg border bg-card text-left text-card-foreground shadow-sm transition hover:-translate-y-1 hover:border-hover-blue-border hover:shadow-lift"
+            className={cn(
+              "group overflow-hidden bg-card text-left text-card-foreground transition",
+              layout === "rail"
+                ? "min-w-0 snap-start rounded-3xl hover:bg-muted max-sm:snap-always max-sm:last:snap-end"
+                : "rounded-3xl border border-foreground/10 shadow-sm hover:border-[#705282]/40 hover:shadow-md",
+            )}
             key={`${entry.business?.slug ?? "content"}-${entry.item.id}`}
             onClick={() => setSelectedEntry(entry)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
+              if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                 event.preventDefault();
                 setSelectedEntry(entry);
               }
@@ -147,10 +175,27 @@ export function BusinessContentCards({
               labels={labels}
               locale={locale}
               showBusinessName={showBusinessName}
+              layout={layout}
             />
           </article>
         ))}
       </div>
+
+      {layout === "rail" && entries.length > 1 ? (
+        <div className="mt-3 flex justify-start gap-2 md:justify-center">
+          {[-1, 1].map((direction) => (
+            <button
+              key={direction}
+              type="button"
+              aria-label={direction === -1 ? (locale === "uk" ? "Назад" : "Previous") : (locale === "uk" ? "Далі" : "Next")}
+              className="grid h-11 w-11 place-items-center rounded-full bg-muted transition hover:bg-[#ffd54d] hover:text-[#211529]"
+              onClick={() => scrollPage(direction)}
+            >
+              {direction === -1 ? <ChevronLeft className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <ContentDetailDialog
         canViewContacts={canViewContacts}
@@ -231,7 +276,7 @@ export function BusinessContentTiles({
 
           return (
             <article
-              className="group relative aspect-[4/5] overflow-hidden rounded-sm bg-muted text-left ring-1 ring-border/70 transition hover:ring-2 hover:ring-foreground/30"
+              className="group relative aspect-[4/5] overflow-hidden rounded-2xl bg-muted text-left ring-1 ring-border/70 transition hover:ring-2 hover:ring-foreground/30"
               key={`${entry.business?.slug ?? "content"}-${entry.item.id}`}
               onClick={() => setSelectedEntry(entry)}
               onKeyDown={(event) => {
@@ -268,7 +313,7 @@ export function BusinessContentTiles({
         >
           {Array.from({ length: 5 }).map((_, index) => (
             <div
-              className="aspect-[4/5] animate-pulse rounded-sm bg-muted"
+              className="aspect-[4/5] animate-pulse rounded-2xl bg-muted"
               key={`content-tile-loading-${index}`}
             />
           ))}
@@ -283,72 +328,6 @@ export function BusinessContentTiles({
         nextPath={nextPath}
         onClose={() => setSelectedEntry(null)}
         onSelectEntry={setSelectedEntry}
-        selectedEntry={selectedEntry}
-      />
-    </>
-  );
-}
-
-export function BusinessContentPulseList({
-  canViewContacts = false,
-  entries,
-  labels,
-  locale = "uk",
-  nextPath = "/",
-}: BusinessContentCardsProps) {
-  const [selectedEntry, setSelectedEntry] = useSharedContentEntry(entries);
-
-  return (
-    <>
-      <div className="mt-5 grid gap-3">
-        {entries.map((entry) => (
-          <article
-            className="group rounded-md border bg-background p-4 transition hover:border-hover-blue-border hover:bg-hover-blue"
-            key={`${entry.business?.slug ?? "content"}-${entry.item.id}`}
-            onClick={() => setSelectedEntry(entry)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                setSelectedEntry(entry);
-              }
-            }}
-            role="button"
-            tabIndex={0}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-bold uppercase text-muted-foreground">
-                  {getContentTypeLabel(entry.item, labels)}
-                </p>
-                <h3 className="mt-1 line-clamp-1 font-black">
-                  {entry.item.title}
-                </h3>
-                {entry.business ? (
-                  <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">
-                    {entry.business.name}
-                  </p>
-                ) : null}
-              </div>
-              <div className="mt-1 flex shrink-0 items-center gap-2">
-                <ShareLinkButton
-                  className="h-9 w-9"
-                  href={getContentShareHref(entry)}
-                  locale={locale}
-                  text={getContentShareText(entry, locale)}
-                  title={entry.item.title}
-                />
-                <ExternalLink className="h-4 w-4 opacity-50 transition group-hover:opacity-100" />
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
-      <ContentDetailDialog
-        canViewContacts={canViewContacts}
-        labels={labels}
-        locale={locale}
-        nextPath={nextPath}
-        onClose={() => setSelectedEntry(null)}
         selectedEntry={selectedEntry}
       />
     </>
@@ -408,7 +387,7 @@ function ContentDetailDialog({
         }
       }}
     >
-      <DialogContent className="w-[calc(100vw-1.5rem)] max-w-6xl overflow-hidden p-0 sm:max-w-6xl">
+      <DialogContent className="w-[calc(100vw-1.5rem)] max-w-6xl gap-0 overflow-hidden rounded-[1.75rem] border-0 bg-card p-0 shadow-2xl sm:max-w-6xl [&>button:last-child]:grid [&>button:last-child]:size-10 [&>button:last-child]:place-items-center [&>button:last-child]:rounded-full [&>button:last-child]:bg-[#211529] [&>button:last-child]:text-white [&>button:last-child]:opacity-100">
         {selectedEntry ? (
           <ContentDetail
             canViewContacts={canViewContacts}
@@ -446,6 +425,7 @@ function ContentDetailDialog({
 }
 
 function ContentCardBody({
+  layout,
   canViewContacts,
   entry,
   labels,
@@ -457,6 +437,7 @@ function ContentCardBody({
   labels: BusinessContentCardLabels;
   locale: Locale;
   showBusinessName: boolean;
+  layout: "rail" | "grid";
 }) {
   const { business, item } = entry;
   const coverImageUrl = getContentImageUrls(
@@ -470,11 +451,26 @@ function ContentCardBody({
         // eslint-disable-next-line @next/next/no-img-element
         <img
           alt=""
-          className="h-44 w-full object-cover"
+          draggable={layout !== "rail"}
+          className={layout === "rail" ? "aspect-[3/2] w-full object-cover" : "h-44 w-full object-cover"}
           decoding="async"
           loading="lazy"
           src={coverImageUrl}
         />
+      ) : layout === "rail" && business ? (
+        <div className="flex aspect-[3/2] flex-col items-start justify-end gap-3 bg-[#211529] p-5 text-white">
+          <BusinessLogo
+            className="h-12 w-12 rounded-xl bg-white ring-0"
+            logoUrl={business.logoUrl}
+            name={business.name}
+          />
+          <div>
+            <p className="line-clamp-2 text-2xl font-extrabold leading-tight tracking-tight">
+              {business.name}
+            </p>
+            <p className="mt-1 text-sm font-semibold text-[#ffd54d]">{business.city}</p>
+          </div>
+        </div>
       ) : null}
       <div className="grid gap-3 p-5">
         <div className="flex items-start justify-between gap-3">
@@ -488,7 +484,7 @@ function ContentCardBody({
           />
         </div>
         <div>
-          {showBusinessName && business ? (
+          {showBusinessName && business && (layout === "grid" || coverImageUrl) ? (
             <p className="mb-2 line-clamp-1 text-sm font-semibold text-muted-foreground">
               {business.name}
             </p>
@@ -549,42 +545,45 @@ function ContentDetail({
   return (
     <div
       className={cn(
-        "grid max-h-[90vh] overflow-hidden",
-        hasImages ? "lg:grid-cols-[minmax(0,1fr)_420px]" : null,
+        "grid max-h-[90dvh] auto-rows-max overflow-y-auto overscroll-contain lg:auto-rows-[minmax(0,1fr)] lg:overflow-hidden",
+        hasImages ? "lg:grid-cols-[minmax(0,1fr)_420px]" : "mx-auto w-full max-w-2xl",
       )}
     >
       {hasImages ? (
-        <div className="relative min-h-0 bg-black">
-          <ContentImageGallery imageUrls={imageUrls} />
+        <div className="relative min-h-0 bg-[#160e1c] max-lg:h-[clamp(10rem,38dvh,24rem)]">
+          <ContentImageGallery imageUrls={imageUrls} locale={locale} />
           {hasPrevious && onPrevious ? (
             <button
-              aria-label="Previous"
-              className="absolute left-3 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-black/35 text-white backdrop-blur transition hover:bg-black/55"
+              aria-label={locale === "uk" ? "Попередній допис" : "Previous post"}
+              className="absolute left-3 bottom-3 flex h-10 items-center gap-1 rounded-full bg-[#211529]/90 px-3 text-xs font-bold text-white transition hover:bg-[#493354]"
               onClick={onPrevious}
               type="button"
             >
-              <ChevronLeft className="h-5 w-5" />
+              <ChevronLeft aria-hidden className="h-4 w-4" />
+              <span className="hidden sm:inline">{locale === "uk" ? "Назад" : "Previous"}</span>
             </button>
           ) : null}
           {hasNext && onNext ? (
             <button
-              aria-label="Next"
-              className="absolute right-3 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-black/35 text-white backdrop-blur transition hover:bg-black/55"
+              aria-label={locale === "uk" ? "Наступний допис" : "Next post"}
+              className="absolute right-3 bottom-3 flex h-10 items-center gap-1 rounded-full bg-[#211529]/90 px-3 text-xs font-bold text-white transition hover:bg-[#493354]"
               onClick={onNext}
               type="button"
             >
-              <ChevronRight className="h-5 w-5" />
+              <span className="hidden sm:inline">{locale === "uk" ? "Далі" : "Next"}</span>
+              <ChevronRight aria-hidden className="h-4 w-4" />
             </button>
           ) : null}
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-col bg-background">
-        <DialogHeader className="border-b border-border/80 p-4 pr-12">
-          <div className="flex min-w-0 items-center justify-between gap-3">
+      <div className="min-w-0 bg-card lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
+        <DialogHeader className="border-b border-foreground/10 bg-[#f1ebf6] p-4 dark:bg-[#33243f] sm:p-5">
+          <div className={cn("flex min-w-0 items-center justify-between gap-3", hasImages ? "lg:pr-12" : "pr-12")}>
             {business ? (
               <Link
                 className="flex min-w-0 items-center gap-3 rounded-md transition hover:text-primary"
+                loadingName={business.name}
                 href={`/business/${business.slug}`}
               >
                 <BusinessLogo
@@ -596,25 +595,18 @@ function ContentDetail({
                   <span className="block truncate text-sm font-black leading-5">
                     {business.name}
                   </span>
-                  <span className="block truncate text-xs font-bold text-muted-foreground">
-                    {getContentTypeLabel(item, labels)}
-                  </span>
                 </span>
               </Link>
-            ) : (
-              <span className="text-xs font-black uppercase text-muted-foreground">
-                {getContentTypeLabel(item, labels)}
-              </span>
-            )}
+            ) : null}
             <ShareLinkButton
-              className="shrink-0"
+              className="ml-auto shrink-0 rounded-full"
               href={getContentShareHref(entry)}
               locale={locale}
               text={getContentShareText(entry, locale)}
               title={item.title}
             />
           </div>
-          <DialogTitle className="mt-4 line-clamp-2 text-2xl font-black tracking-normal">
+          <DialogTitle className="mt-3 text-2xl font-extrabold leading-tight tracking-[-0.035em] [overflow-wrap:anywhere]">
             {item.title}
           </DialogTitle>
           <DialogDescription asChild>
@@ -624,11 +616,11 @@ function ContentDetail({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <div className="rounded-lg border bg-card p-4">
+        <div className="p-4 sm:p-5">
+          <div className="rounded-2xl bg-muted/50 p-4">
             <p
               className={cn(
-                "whitespace-pre-line text-sm leading-7 text-muted-foreground",
+                "whitespace-pre-line text-sm leading-6 text-foreground/85 [overflow-wrap:anywhere]",
                 hasLongDescription && !isCaptionExpanded
                   ? "line-clamp-5"
                   : null,
@@ -673,7 +665,10 @@ function ContentDetail({
               />
             ) : null}
             {hasLockedContacts ? (
-              <LockedContentContacts labels={labels} nextPath={nextPath} />
+              <LockedContentContacts
+                labels={labels}
+                nextPath={business?.slug ? getContentShareHref(entry) : nextPath}
+              />
             ) : null}
           </div>
         </div>
@@ -682,7 +677,13 @@ function ContentDetail({
   );
 }
 
-function ContentImageGallery({ imageUrls }: { imageUrls: string[] }) {
+function ContentImageGallery({
+  imageUrls,
+  locale,
+}: {
+  imageUrls: string[];
+  locale: Locale;
+}) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const activeImageUrl = imageUrls[activeImageIndex];
   const hasMultipleImages = imageUrls.length > 1;
@@ -697,8 +698,8 @@ function ContentImageGallery({ imageUrls }: { imageUrls: string[] }) {
   }
 
   return (
-    <div className="h-full overflow-hidden bg-black">
-      <div className="relative h-[46vh] min-h-[18rem] w-full lg:h-[90vh] lg:min-h-[40rem]">
+    <div className="h-full overflow-hidden bg-[#160e1c]">
+      <div className="relative h-full w-full lg:h-[85dvh]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           alt=""
@@ -709,8 +710,8 @@ function ContentImageGallery({ imageUrls }: { imageUrls: string[] }) {
         {hasMultipleImages ? (
           <>
             <button
-              aria-label="Previous"
-              className="absolute left-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-white/90 text-foreground shadow-sm transition hover:bg-white"
+              aria-label={locale === "uk" ? "Попереднє фото" : "Previous photo"}
+              className="absolute left-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-white/90 text-[#211529] shadow-sm transition hover:bg-white"
               onClick={() =>
                 setActiveImageIndex((currentIndex) =>
                   currentIndex === 0 ? imageUrls.length - 1 : currentIndex - 1,
@@ -721,8 +722,8 @@ function ContentImageGallery({ imageUrls }: { imageUrls: string[] }) {
               <ChevronLeft className="h-5 w-5" />
             </button>
             <button
-              aria-label="Next"
-              className="absolute right-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-white/90 text-foreground shadow-sm transition hover:bg-white"
+              aria-label={locale === "uk" ? "Наступне фото" : "Next photo"}
+              className="absolute right-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-white/90 text-[#211529] shadow-sm transition hover:bg-white"
               onClick={() =>
                 setActiveImageIndex((currentIndex) =>
                   currentIndex === imageUrls.length - 1 ? 0 : currentIndex + 1,
@@ -790,7 +791,7 @@ function BusinessContactBlock({
   }
 
   return (
-    <div className="grid gap-3 rounded-lg border bg-card p-4 text-sm">
+    <div className="grid gap-3 rounded-2xl bg-muted/50 p-4 text-sm">
       <h3 className="font-black">
         {labels.businessContacts ?? "Business contacts"}
       </h3>
@@ -884,7 +885,7 @@ function ContentMeta({
               contentType: item.type,
               surface: "content_detail",
             }}
-            className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5 text-foreground transition hover:border-hover-blue-border hover:bg-hover-blue"
+            className="flex items-center gap-3 rounded-2xl bg-muted/60 px-3 py-2.5 text-foreground transition hover:bg-[#ffd54d]/20"
             href={formatMapLink(item.location)}
             rel="noreferrer"
             target="_blank"
@@ -911,7 +912,7 @@ function ContentMeta({
             contentType: item.type,
             surface: "content_detail",
           }}
-            className="flex min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2.5 text-foreground transition hover:border-hover-blue-border hover:bg-hover-blue"
+            className="flex min-w-0 items-center gap-3 rounded-2xl bg-muted/60 px-3 py-2.5 text-foreground transition hover:bg-[#ffd54d]/20"
           href={linkUrl}
           onClick={(event) => event.stopPropagation()}
           rel="noreferrer"
@@ -940,9 +941,9 @@ function LockedContentContacts({
   nextPath: string;
 }) {
   return (
-    <div className="rounded-lg border bg-card p-4 text-sm">
+    <div className="rounded-2xl bg-muted/50 p-4 text-sm">
       <div className="flex gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ffd54d] text-[#211529]">
           <Lock className="h-4 w-4" />
         </span>
         <div>
@@ -955,7 +956,7 @@ function LockedContentContacts({
       <form action={signInWithGoogle} className="mt-4">
         <input name="next" type="hidden" value={nextPath} />
         <button
-          className="inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-black text-primary-foreground transition hover:bg-primary/90"
+          className="inline-flex h-11 w-full items-center justify-center rounded-full bg-[#211529] px-4 text-sm font-bold text-white transition hover:bg-[#41284f] dark:bg-[#ffd54d] dark:text-[#211529]"
           type="submit"
         >
           {labels.signIn}

@@ -91,6 +91,10 @@
 }
 
 @layer utilities {
+  body:has([data-home-search-visible]) .header-search {
+    display: none;
+  }
+
   .text-balance {
     text-wrap: balance;
   }
@@ -101,5 +105,22 @@
 
   .section-kicker {
     @apply text-xs font-black uppercase text-primary;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spotlight-question {
+    animation: spotlight-enter 320ms ease-out;
+  }
+
+  @keyframes spotlight-enter {
+    from {
+      opacity: 0;
+      transform: translateY(0.25em);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 }

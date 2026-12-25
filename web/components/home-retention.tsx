@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import type { Locale } from "@/lib/i18n";
 import { getHomeRetention, getSavedSearchHref } from "@/lib/retention";
 import { getCategory } from "@/lib/data";
@@ -25,6 +25,7 @@ export async function HomeRetention({ userId, locale }: { userId: string; locale
                 <li key={item.content_id ?? item.business_slug}>
                   <Link
                     className="block rounded-md border p-2 text-sm font-semibold hover:bg-muted"
+                    loadingName={item.business_name}
                     href={`/business/${encodeURIComponent(item.business_slug)}${item.content_id ? "?content=" + encodeURIComponent(item.content_id) : ""}`}
                   >
                     {item.title}

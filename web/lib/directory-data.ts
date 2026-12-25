@@ -62,9 +62,9 @@ export async function getDirectoryBusinesses(
 }
 
 export async function getDirectoryBusiness(slug: string, currentUserId?: string) {
-  return (await getPublishedBusinesses({ currentUserId })).find(
-    (business) => business.slug === slug,
-  );
+  if (!slug) return undefined;
+  const [business] = await getPublishedBusinesses({ slug, currentUserId });
+  return business;
 }
 
 export async function getDirectoryBusinessesByCityAndCategory(
@@ -250,23 +250,28 @@ async function getPublishedBusinesses({
   contentItemsLimit,
   currentUserId,
   includeContentItems = true,
+  slug,
 }: {
   contentItemsLimit?: number;
   currentUserId?: string;
   includeContentItems?: boolean;
+  slug?: string;
 } = {}): Promise<Business[]> {
   if (!isSupabaseConfigured()) {
     return [];
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const published = supabase
     .from("businesses")
     .select("*")
     .eq("status", "published")
     .order("created_at", { ascending: false });
+  const { data, error } = await (slug
+    ? published.eq("slug", slug).limit(1)
+    : published);
 
-  if (error || !data) {
+  if (error || !data?.length) {
     return [];
   }
 
@@ -283,28 +288,27 @@ async function getPublishedBusinesses({
     .filter((registrationId): registrationId is string =>
       Boolean(registrationId),
     );
-  const contentItemsByRegistrationId = includeContentItems
-    ? await getPublishedBusinessContentItems(registrationIds, contentItemsLimit)
-    : new Map<string, BusinessContentItem[]>();
-  const rankingSignalsByRegistrationId =
-    await getPublishedBusinessContentSignals(registrationIds);
-  const savedBusinessIds = currentUserId
-    ? await getSavedBusinessIds(currentUserId)
-    : new Set<string>();
-  const followerCountsByBusinessId = await getBusinessFollowerCounts(
-    data.map((row) => row.id),
-  );
+  const [
+    contentItemsByRegistrationId,
+    rankingSignalsByRegistrationId,
+    savedBusinessIds,
+    followerCountsByBusinessId,
+    ownerResult,
+  ] = await Promise.all([
+    includeContentItems
+      ? getPublishedBusinessContentItems(registrationIds, contentItemsLimit)
+      : new Map<string, BusinessContentItem[]>(),
+    getPublishedBusinessContentSignals(registrationIds),
+    currentUserId ? getSavedBusinessIds(currentUserId) : new Set<string>(),
+    getBusinessFollowerCounts(data.map((row) => row.id)),
+    ownerIds.length
+      ? supabase.rpc("get_public_business_owners", { owner_ids: ownerIds })
+      : null,
+  ]);
 
-  if (ownerIds.length > 0) {
-    const { data: owners, error: ownersError } = await supabase.rpc(
-      "get_public_business_owners",
-      { owner_ids: ownerIds },
-    );
-
-    if (!ownersError && owners) {
-      for (const owner of owners) {
-        ownersById.set(owner.owner_id, owner);
-      }
+  if (ownerResult && !ownerResult.error && ownerResult.data) {
+    for (const owner of ownerResult.data) {
+      ownersById.set(owner.owner_id, owner);
     }
   }
 
@@ -359,6 +363,52 @@ async function getBusinessFollowerCounts(businessIds: string[]) {
   }
 
   return followerCountsByBusinessId;
+}
+
+// Select specific uploads so a replacement image or a new post cannot
+// silently become the homepage cover. Names and links come from the live directory.
+const homepagePhotos = [
+  ["c68a51ce-7084-484f-bfcd-0080034ebb16", "1785469944275-0.jpg"], // Solodke Ottawa
+  ["590a308e-eedd-4504-b89b-5236d891dddf", "1784772863816.jpg"], // FeFa Event Agency
+  ["5eb970d6-65c6-4423-a5b8-abb6969ae751", "1785959991549-1.jpg"], // FOR YOU flowers & decor
+  ["d5963c4b-772c-4661-aa4d-749a7eb943ff", "1792459842548-0.jpg"], // M.K._Candles
+  ["8c2ed7bf-d560-4b11-98c6-53f360e0802f", "1784900183340.jpg"], // Queen cookie
+  ["b45dd573-f903-46d0-87f2-8b397630d9c5", "1795323055603-2.jpg"], // Gloss & Co. Salon
+  ["ea83ffe1-e877-4e1d-9dc6-666cb1cf3887", "1791073828526-1.jpg"], // Ukrainian Spirit
+  ["e9ef72ec-4521-4149-ae79-e8e92b8bef73", "1788731510448-0.jpg"], // Volya Studio
+  ["67cb5393-f786-4435-8307-a4ee92be30f1", "1787846186531-1.jpg"], // Professional Plumbing
+  ["6ec788aa-db33-4167-8698-37b8b9f52378", "1787550923860-0.jpg"], // Lunique Nail Studio
+  ["dca3e57a-26d9-47d9-9b75-1b644fb733d0", "1787363893404-2.jpg"], // Decor It Easy
+  ["b050fc3b-0cce-4338-a347-c55c8a48c6ed", "1786302746846-0.jpg"], // Skyline Flow Toronto Plumbing
+  ["8f9ae42c-52c0-4671-8dff-b6033fa794c5", "1785297542609-2.jpg"], // Laser Hair Removal
+  ["ddd7db58-1fd6-4414-979b-f540cfa8728c", "4f077b2a-7fc0-4d66-818a-6527a9ff4bbf.jpg"], // Natalia Nails Ottawa
+  ["fb48b53c-5de8-4f01-a3f5-b8b110c8d548", "1784766510880.jpg"], // THECOFFEETRUCK
+  ["f0386425-82b0-4718-a9f1-754cb2e39693", "1784738736358.jpg"], // prndg.ph
+  ["3aceb00d-b281-45d0-a8e2-1f17a6e58e58", "1784688607740.jpg"], // Velvet Day Events
+  ["5694140f-6b3a-4c3b-88bf-eb69f3971973", "1784687009916.png"], // SV Electric
+  ["772c6f16-f5f8-4c19-a8ee-c66ed88dc94f", "1784677142426.jpg"], // Halifax Beauty
+  ["9281c582-b555-470e-9f99-80b22240aaad", "505ee449-baad-49c4-8170-eb658a8e8eda.jpg"], // Bartosh CONSTRU
+] as const;
+
+export async function getHomepagePhotos() {
+  if (!isSupabaseConfigured()) return [];
+
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("business_content_items")
+    .select("id, registration_id, image_url, image_urls")
+    .eq("status", "published")
+    .in("content_type", ["product", "service"])
+    .in("id", homepagePhotos.map(([id]) => id));
+
+  return homepagePhotos.flatMap(([id, filename]) => {
+    const item = data?.find((entry) => entry.id === id);
+    if (!item) return [];
+    const src = getBusinessContentImageUrls(item).find((url) =>
+      url.endsWith(`/${filename}`),
+    );
+    return src ? [{ registrationId: item.registration_id, src }] : [];
+  });
 }
 
 async function getPublishedBusinessContentItems(
@@ -615,7 +665,9 @@ function mapBusinessContentItem(row: BusinessContentRow): BusinessContentItem {
   };
 }
 
-function getBusinessContentImageUrls(row: BusinessContentRow) {
+function getBusinessContentImageUrls(
+  row: Pick<BusinessContentRow, "image_url" | "image_urls">,
+) {
   const imageUrls = Array.isArray(row.image_urls)
     ? row.image_urls.filter((url): url is string => typeof url === "string" && Boolean(url.trim()))
     : [];

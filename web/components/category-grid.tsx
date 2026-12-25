@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import {
   ArrowRight,
   CalendarDays,
@@ -61,7 +61,7 @@ type CategoryGridProps = {
 
 export function CategoryGrid({ categories, citySlug = "ottawa" }: CategoryGridProps) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+    <div className="grid gap-x-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       {categories.map((category) => {
         const Icon = iconMap[category.slug as keyof typeof iconMap] ?? Home;
 
@@ -69,22 +69,23 @@ export function CategoryGrid({ categories, citySlug = "ottawa" }: CategoryGridPr
           <Link
             key={category.slug}
             href={`/${citySlug}/${category.slug}`}
-            className="group relative grid h-full min-h-[164px] grid-rows-[auto_1fr] overflow-hidden rounded-lg border bg-card p-4 text-card-foreground shadow-sm transition hover:-translate-y-1 hover:border-hover-blue-border hover:shadow-lift"
+            loadingName={category.name}
+            loadingType="search"
+            className="group border-t py-5 transition hover:border-foreground"
           >
-            <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary via-accent to-zinc-400" />
-            <span className="flex items-start gap-3 pt-2">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary ring-1 ring-primary/10 transition group-hover:bg-hover-blue group-hover:text-hover-blue-foreground">
+            <span className="flex items-center gap-3">
+              <span className="shrink-0 text-foreground">
                 <Icon className="h-5 w-5" />
               </span>
-              <span className="min-w-0 flex-1 pt-1">
-                <span className="flex min-h-10 items-start justify-between gap-2 text-[15px] font-black leading-5">
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-2 text-base font-bold leading-5">
                   <span className="line-clamp-2">{category.name}</span>
                   <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
                 </span>
               </span>
             </span>
-            <span className="mt-4 flex flex-col justify-end">
-              <span className="line-clamp-3 block text-sm leading-6 text-muted-foreground">
+            <span className="mt-2 block">
+              <span className="line-clamp-3 text-sm leading-5 text-muted-foreground">
                 {category.description}
               </span>
             </span>

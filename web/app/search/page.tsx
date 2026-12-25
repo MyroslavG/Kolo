@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Search } from "lucide-react";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { LoaderCircle, Search } from "lucide-react";
 
 import { BusinessCard } from "@/components/business-card";
 import { BusinessContentTiles } from "@/components/business-content-cards";
@@ -11,7 +11,6 @@ import { SearchLocationAutoFilter } from "@/components/search-location-auto-filt
 import { SearchFeedback } from "@/components/search-feedback";
 import { SearchResultsTracker } from "@/components/search-results-tracker";
 import { SaveSearchButton } from "@/components/save-search-button";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { categories, cities, getCategory, getCity } from "@/lib/data";
@@ -54,47 +53,53 @@ export const metadata: Metadata = {
   description: "Search Ukrainian-owned businesses across Canada on Kolo.",
 };
 
+const resultForms = new Intl.PluralRules("uk");
+
+function resultCountUk(count: number) {
+  const form = resultForms.select(count);
+  const noun = form === "one" ? "результат" : form === "few" ? "результати" : "результатів";
+  return `${count} ${noun}`;
+}
+
 const text = {
   uk: {
-    kicker: "Пошук",
     title: "Результати пошуку",
     allCategories: "Усі категорії",
     allCities: "Усі міста",
     noResults: "Нічого не знайдено",
     noResultsText:
-      "Спробуйте змінити ключове слово, локацію або категорію.",
+      "Спробуйте іншу назву, місто або категорію.",
     recoveryTitle: "Можливо, ви шукали",
     recoveryText: "Оберіть один із близьких варіантів.",
-    discoverTitle: "Огляд",
+    discoverTitle: "Що нового",
     discoverText:
       "Пости, події, послуги й продукти від українських бізнесів у Kolo.",
     searchBusinessTitle: "Знайти бізнес",
-    detectingLocation: "Підбираємо локальні результати...",
+    detectingLocation: "Шукаємо бізнеси поруч…",
     detectingLocationText:
-      "Визначаємо вашу локацію, щоб не показувати випадкові бізнеси перед першим локальним пошуком.",
+      "Визначаємо ваше місто. Якщо доступ до геолокації вимкнено, покажемо результати по всій Канаді.",
     clear: "Очистити пошук",
     summary: (count: number, city: string, category: string) =>
-      `${count} результатів · ${city} · ${category}`,
+      `${resultCountUk(count)} · ${city} · ${category}`,
     nearSummary: (count: number, place: string, category: string) =>
-      `${count} результатів · біля ${place} · ${category}`,
+      `${resultCountUk(count)} · поруч: ${place} · ${category}`,
   },
   en: {
-    kicker: "Search",
     title: "Search results",
     allCategories: "All categories",
     allCities: "All cities",
     noResults: "No results found",
     noResultsText:
-      "Try changing the keyword, location, or category.",
+      "Try a different name, city or category.",
     recoveryTitle: "Maybe you meant",
     recoveryText: "Choose one of these close matches.",
     discoverTitle: "Explore",
     discoverText:
       "Posts, events, services, and products from Ukrainian businesses on Kolo.",
     searchBusinessTitle: "Find a business",
-    detectingLocation: "Finding local results...",
+    detectingLocation: "Finding businesses near you…",
     detectingLocationText:
-      "We are checking your location first, so broad results do not flash before the local search is ready.",
+      "We’re checking your location. If location access is off, we’ll show results across Canada.",
     clear: "Clear search",
     summary: (count: number, city: string, category: string) =>
       `${count} result${count === 1 ? "" : "s"} · ${city} · ${category}`,
@@ -188,25 +193,24 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const canSaveSearch = Boolean(
     query?.trim() || savedSearchCity.trim() || category?.slug,
   );
-  let isSavedSearch = false;
 
-  if (user && canSaveSearch) {
+  async function checkSavedSearch(userId: string) {
     const supabase = await createClient();
     const { data: savedSearch } = await supabase
       .from("saved_searches")
       .select("id")
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .eq("query", query?.trim() ?? "")
       .eq("city", savedSearchCity.trim())
       .eq("category_slug", category?.slug ?? "")
       .eq("local_only", localOnly)
       .maybeSingle();
-
-    isSavedSearch = Boolean(savedSearch);
+    return Boolean(savedSearch);
   }
-  const results = shouldAutoDetectLocation
+
+  const resultsTask = shouldAutoDetectLocation || shouldShowDiscovery
     ? []
-    : await searchDirectoryBusinesses({
+    : searchDirectoryBusinesses({
         query,
         citySlug: coordinates ? undefined : city?.slug,
         categorySlug: category?.slug,
@@ -215,9 +219,14 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         localOnly,
         radiusInKm,
       });
-  const discoveryBusinesses = shouldShowDiscovery
-    ? await getDirectoryBusinesses(user?.id, { includeContentItems: true })
+  const discoveryTask = shouldShowDiscovery
+    ? getDirectoryBusinesses(user?.id, { includeContentItems: true })
     : [];
+  const [results, discoveryBusinesses, isSavedSearch] = await Promise.all([
+    resultsTask,
+    discoveryTask,
+    user && canSaveSearch && !shouldAutoDetectLocation ? checkSavedSearch(user.id) : false,
+  ]);
   const localizedResults = localizeBusinesses(results, locale);
   const localizedDiscoveryBusinesses = localizeBusinesses(
     discoveryBusinesses,
@@ -277,25 +286,22 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         query={query}
         radius={resolvedSearchParams.radius}
       />
-      <section className="sticky top-16 z-30 border-b bg-background/95 py-2 backdrop-blur-xl">
-        <div className="container flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-end justify-between gap-3">
-            <div className="min-w-0 sm:max-w-xs md:max-w-sm lg:max-w-md">
-              <Badge variant="accent" className="hidden sm:inline-flex">
-                {labels.kicker as string}
-              </Badge>
-              <h1 className="mt-0 truncate text-xl font-black tracking-normal sm:mt-2 md:text-2xl">
-                {shouldShowDiscovery
-                  ? (labels.discoverTitle as string)
-                  : (labels.title as string)}
-              </h1>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground sm:text-sm">
-                {summaryText}
-              </p>
-            </div>
+      <section className="container pt-4 sm:pt-6">
+        <div className="flex flex-col gap-5 rounded-[1.75rem] bg-[#211529] p-5 text-white sm:p-7 md:flex-row md:items-center md:justify-between lg:p-9">
+          <div className="min-w-0">
+            <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-[-0.045em] [overflow-wrap:anywhere] sm:text-4xl lg:text-5xl">
+              {shouldShowDiscovery
+                ? labels.discoverTitle
+                : query?.trim() || localizedCategory?.name || labels.title}
+            </h1>
+            <p className="mt-2 text-sm font-medium leading-6 text-white/75 [overflow-wrap:anywhere]">
+              {summaryText}
+            </p>
           </div>
-          <div className="min-w-0 sm:w-[min(42vw,28rem)]">
+          <div className="min-w-0 md:w-[42%] md:max-w-md md:shrink-0">
             <SearchLauncher
+              tone="hero"
+              className="h-12 sm:h-14"
               categories={localizedCategories}
               cities={localizedCities}
               defaultCity={city?.slug}
@@ -314,36 +320,30 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       <section
         className={
           shouldShowDiscovery
-            ? "container py-8"
-            : "container grid gap-6 py-8 lg:grid-cols-[1fr_400px]"
+            ? "container pt-5 pb-12"
+            : "container grid gap-5 pt-5 pb-12 lg:grid-cols-[minmax(0,1fr)_minmax(300px,30%)]"
         }
       >
         <div>
-          {shouldShowDiscovery ? (
-            discoveryEntries.length ? (
-              <BusinessContentTiles
-                canViewContacts={canViewContacts}
-                entries={discoveryEntries}
-                labels={getBusinessContentLabels(locale)}
-                locale={locale}
-                nextPath={nextPath}
-              />
-            ) : (
-              <SearchLoadingState
-                title={labels.discoverTitle as string}
-                text={labels.discoverText as string}
-              />
-            )
+          {shouldShowDiscovery && discoveryEntries.length > 0 ? (
+            <BusinessContentTiles
+              canViewContacts={canViewContacts}
+              entries={discoveryEntries}
+              labels={getBusinessContentLabels(locale)}
+              locale={locale}
+              nextPath={nextPath}
+            />
           ) : shouldAutoDetectLocation ? (
             <SearchLoadingState
               title={labels.detectingLocation as string}
               text={labels.detectingLocationText as string}
             />
-          ) : localizedResults.length > 0 ? (
+          ) : !shouldShowDiscovery && localizedResults.length > 0 ? (
             <div>
               {canSaveSearch ? (
-                <div className="mb-3 flex justify-end">
+                <div className="mb-3 flex justify-start">
                   <SaveSearchButton
+                    locale={locale}
                     canSave={Boolean(user)}
                     categorySlug={category?.slug}
                     city={savedSearchCity}
@@ -353,7 +353,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                   />
                 </div>
               ) : null}
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2 [&>:only-child]:col-span-full">
                 {localizedResults.map((business, index) => (
                   <BusinessCard
                     key={business.slug}
@@ -386,16 +386,18 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               />
             </div>
           ) : (
-            <div className="rounded-lg border bg-card p-8 text-center">
+            <div className="rounded-[1.75rem] border border-foreground/10 bg-card px-5 py-10 text-center">
               <Search className="mx-auto h-10 w-10 text-primary" />
-              <h2 className="mt-4 text-2xl font-bold">
+              <h2 className="mt-4 text-2xl font-extrabold tracking-tight">
                 {labels.noResults as string}
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-                {labels.noResultsText as string}
+                {shouldShowDiscovery
+                  ? locale === "uk" ? "Спробуйте пошук за назвою або категорією бізнесу." : "Search by business name or category."
+                  : labels.noResultsText as string}
               </p>
               {hasSearchIntent ? (
-                <Button asChild className="mt-5">
+                <Button asChild className="mt-5 rounded-full">
                   <Link href={`/feed?${new URLSearchParams({
                     ask: "1",
                     q: query?.trim() || localizedCategory?.name || "",
@@ -426,7 +428,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                           size="sm"
                           variant="outline"
                         >
-                          <Link href={`/search?${suggestionParams.toString()}`}>
+                          <Link href={`/search?${suggestionParams.toString()}`} loadingName={suggestion.query}>
                             {suggestion.title}
                           </Link>
                         </Button>
@@ -438,6 +440,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               {canSaveSearch ? (
                 <div className="mt-5 flex justify-center">
                   <SaveSearchButton
+                    locale={locale}
                     canSave={Boolean(user)}
                     categorySlug={category?.slug}
                     city={savedSearchCity}
@@ -447,7 +450,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                   />
                 </div>
               ) : null}
-              <Button asChild className="mt-5" variant="outline">
+              <Button asChild className="mt-5 rounded-full" variant="outline">
                 <Link href="/search">{labels.clear as string}</Link>
               </Button>
             </div>
@@ -455,9 +458,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         </div>
         {shouldShowDiscovery ? null : (
         <aside className="hidden lg:block">
-          <div className="sticky top-24 overflow-hidden rounded-lg border border-white/70 bg-card shadow-lift dark:border-white/10">
+          <div className="sticky top-24 overflow-hidden rounded-[1.5rem] border border-foreground/10 bg-card shadow-sm">
             {shouldAutoDetectLocation ? (
-              <div className="grid min-h-[520px] place-items-center bg-muted/40 p-6">
+              <div className="grid min-h-72 place-items-center bg-muted/40 p-6">
                 <Skeleton className="h-80 w-full rounded-lg" />
               </div>
             ) : canViewContacts ? (
@@ -472,9 +475,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 }}
               />
             ) : (
-              <div className="grid min-h-[520px] place-items-center bg-muted/60 p-6">
+              <div className="bg-card">
                 <ContactAccessCard
-                  className="max-w-sm"
+                  className="max-w-none"
                   locale={locale}
                   nextPath={nextPath}
                   tone="map"
@@ -497,15 +500,17 @@ function SearchLoadingState({
   title: string;
 }) {
   return (
-    <div className="rounded-lg border bg-card p-8">
-      <Search className="h-10 w-10 text-primary" />
-      <h2 className="mt-4 text-2xl font-bold">{title}</h2>
+    <div role="status" className="rounded-[1.75rem] border border-foreground/10 bg-card p-5 sm:p-8">
+      <span className="grid size-11 place-items-center rounded-full bg-[#ffd54d] text-[#211529]">
+        <LoaderCircle aria-hidden className="size-6 motion-safe:animate-spin" />
+      </span>
+      <h2 className="mt-4 text-2xl font-extrabold tracking-tight">{title}</h2>
       <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
         {text}
       </p>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        <Skeleton className="h-56 rounded-lg" />
-        <Skeleton className="h-56 rounded-lg" />
+        <Skeleton className="h-56 rounded-3xl motion-reduce:animate-none" />
+        <Skeleton className="h-56 rounded-3xl motion-reduce:animate-none" />
       </div>
     </div>
   );

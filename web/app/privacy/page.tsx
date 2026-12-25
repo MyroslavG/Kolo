@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 
-import { Badge } from "@/components/ui/badge";
+import { ArrowDown, ArrowLeft, ArrowUpRight, CalendarDays, ChevronDown } from "lucide-react";
+
+import { InfoPageHeader } from "@/components/info-page-header";
 import { getRequestLocale } from "@/lib/locale";
 
 export const metadata: Metadata = {
@@ -11,13 +13,16 @@ export const metadata: Metadata = {
 
 const text = {
   uk: {
-    badge: "Політика",
+    contents: "На цій сторінці",
+    help: "Маєте запитання про свої дані?",
+    contact: "Зв’язатися з підтримкою",
     title: "Політика конфіденційності",
     updated: "Оновлено: 14 липня 2026",
     intro:
       "Kolo допомагає людям знаходити українські бізнеси в Канаді. Ми збираємо лише ті дані, які потрібні для роботи каталогу, керування бізнес-профілями та захисту доступу власників.",
     sections: [
       {
+        id: "collection",
         title: "Які дані ми збираємо",
         items: [
           "Дані акаунта, які ви надаєте через Google Sign-In або Sign in with Apple, зокрема ім'я, email і фото профілю, якщо вони доступні.",
@@ -28,6 +33,7 @@ const text = {
         ],
       },
       {
+        id: "use",
         title: "Як ми використовуємо дані",
         items: [
           "Щоб показувати бізнеси, послуги та події людям, які шукають українські бізнеси в Канаді.",
@@ -37,6 +43,7 @@ const text = {
         ],
       },
       {
+        id: "public",
         title: "Публічна інформація",
         items: [
           "Опубліковані бізнес-профілі можуть містити назву бізнесу, опис, категорію, місто, адресу, сайт, Instagram, телефон, логотип, послуги та події.",
@@ -45,6 +52,7 @@ const text = {
         ],
       },
       {
+        id: "providers",
         title: "Сервіси, які ми використовуємо",
         items: [
           "Supabase використовується для авторизації, бази даних і зберігання зображень.",
@@ -53,6 +61,7 @@ const text = {
         ],
       },
       {
+        id: "choices",
         title: "Ваш вибір",
         items: [
           "Власник бізнесу може редагувати профіль, контактний email, логотип, послуги та події у кабінеті.",
@@ -64,13 +73,16 @@ const text = {
     back: "Повернутися на головну",
   },
   en: {
-    badge: "Policy",
+    contents: "On this page",
+    help: "Questions about your data?",
+    contact: "Contact support",
     title: "Privacy Policy",
     updated: "Updated: July 14, 2026",
     intro:
       "Kolo helps people find Ukrainian businesses in Canada. We collect only the information needed to run the directory, manage business profiles, and protect owner access.",
     sections: [
       {
+        id: "collection",
         title: "Information We Collect",
         items: [
           "Account details provided through Google Sign-In or Sign in with Apple, including your name, email address, and profile photo when available.",
@@ -81,6 +93,7 @@ const text = {
         ],
       },
       {
+        id: "use",
         title: "How We Use Information",
         items: [
           "To show businesses, services, products, and events to people looking for Ukrainian businesses in Canada.",
@@ -90,6 +103,7 @@ const text = {
         ],
       },
       {
+        id: "public",
         title: "Public Information",
         items: [
           "Published business profiles may show the business name, description, category, city, address, website, Instagram, phone, logo, services, products, and events.",
@@ -98,6 +112,7 @@ const text = {
         ],
       },
       {
+        id: "providers",
         title: "Services We Use",
         items: [
           "Supabase is used for authentication, database records, and image storage.",
@@ -106,6 +121,7 @@ const text = {
         ],
       },
       {
+        id: "choices",
         title: "Your Choices",
         items: [
           "Business owners can edit their profile, contact email, logo, services, products, and events in the dashboard.",
@@ -122,43 +138,77 @@ export default async function PrivacyPolicyPage() {
   const locale = await getRequestLocale();
   const labels = text[locale];
 
+  const contents = (
+    <ol className="mt-3 grid">
+      {labels.sections.map((section) => (
+        <li key={section.id}>
+          <a
+            className="group flex min-h-11 items-center justify-between gap-3 border-t border-foreground/10 py-3 text-sm font-bold leading-5 transition hover:underline hover:underline-offset-4"
+            href={`#${section.id}`}
+          >
+            {section.title}
+            <ArrowDown className="size-4 shrink-0 text-muted-foreground transition group-hover:translate-y-0.5" aria-hidden />
+          </a>
+        </li>
+      ))}
+    </ol>
+  );
+
   return (
-    <section className="container max-w-4xl py-12 md:py-16">
-      <Badge variant="outline" className="bg-card text-foreground">
-        {labels.badge}
-      </Badge>
-      <h1 className="mt-5 text-4xl font-black tracking-normal md:text-6xl">
-        {labels.title}
-      </h1>
-      <p className="mt-3 text-sm font-semibold text-muted-foreground">
-        {labels.updated}
-      </p>
-      <p className="mt-6 text-lg leading-8 text-muted-foreground">
-        {labels.intro}
-      </p>
+    <article className="container pb-12 pt-4 sm:pt-6 lg:pb-20">
+      <InfoPageHeader title={labels.title} intro={labels.intro}>
+        <p className="mt-5 flex items-center gap-2 text-sm font-bold text-[#604f69] dark:text-white/75">
+          <CalendarDays className="size-4 shrink-0" aria-hidden />
+          {labels.updated}
+        </p>
+      </InfoPageHeader>
 
-      <div className="mt-10 grid gap-6">
-        {labels.sections.map((section) => (
-          <section className="rounded-lg border bg-card p-5 shadow-sm" key={section.title}>
-            <h2 className="text-2xl font-black">{section.title}</h2>
-            <ul className="mt-4 grid gap-3 text-sm leading-6 text-muted-foreground">
-              {section.items.map((item) => (
-                <li className="flex gap-3" key={item}>
-                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+      <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:mt-12 lg:grid-cols-[17.5rem_minmax(0,1fr)] lg:gap-16">
+        <nav aria-label={labels.contents} className="min-w-0 rounded-[1.5rem] bg-muted/65 p-5 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto">
+          <details className="group lg:hidden">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-lg font-extrabold tracking-tight [&::-webkit-details-marker]:hidden">
+              {labels.contents}
+              <ChevronDown aria-hidden className="size-5 shrink-0 transition group-open:rotate-180" />
+            </summary>
+            {contents}
+          </details>
+          <div className="hidden lg:block">
+            <h2 className="text-lg font-extrabold tracking-tight">{labels.contents}</h2>
+            {contents}
+          </div>
+        </nav>
+
+        <div className="min-w-0 max-w-3xl">
+          {labels.sections.map((section) => (
+            <section
+              className="scroll-mt-24 border-b border-foreground/10 py-8 first:pt-0 sm:py-10"
+              id={section.id}
+              key={section.id}
+            >
+              <h2 className="text-balance text-[1.65rem] font-extrabold leading-tight tracking-[-0.035em] sm:text-3xl">
+                {section.title}
+              </h2>
+              <ul className="mt-4 grid list-disc gap-3.5 pl-5 text-base leading-7 text-foreground/85 marker:text-[#815499] dark:marker:text-[#ffd54d]">
+                {section.items.map((item) => (
+                  <li key={item} className="pl-1.5">{item}</li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] bg-[#211529] p-5 text-white sm:p-7">
+            <h2 className="text-balance text-2xl font-extrabold leading-tight tracking-tight">{labels.help}</h2>
+            <Link
+              className="inline-flex min-h-12 max-w-full items-center justify-center gap-2 rounded-full bg-[#ffd54d] px-5 py-3 text-center text-sm font-extrabold text-[#211529] hover:bg-[#ffe384]"
+              href="/support"
+            >
+              {labels.contact} <ArrowUpRight className="size-4 shrink-0" aria-hidden />
+            </Link>
+          </div>
+          <Link href="/" className="mt-6 inline-flex min-h-11 items-center gap-2 font-bold hover:underline">
+            <ArrowLeft className="size-4" />{labels.back}
+          </Link>
+        </div>
       </div>
-
-      <Link
-        className="mt-8 inline-flex rounded-md border bg-card px-4 py-2 text-sm font-bold shadow-sm transition hover:border-hover-blue-border hover:bg-hover-blue"
-        href="/"
-      >
-        {labels.back}
-      </Link>
-    </section>
+    </article>
   );
 }

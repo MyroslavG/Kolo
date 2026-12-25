@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { usePickerPosition } from "./use-picker-position";
 import { createPortal } from "react-dom";
 import { LocateFixed, Loader2, MapPin } from "lucide-react";
 
@@ -34,15 +42,16 @@ type LocationFieldProps = {
   onValueChange: (value: string) => void;
   onCitySlugChange: (slug: string) => void;
   onCoordinatesChange?: (coordinates: Coordinates | undefined) => void;
+  inline?: boolean;
   autoDetect?: boolean;
   labels: LocationFieldLabels;
 };
 
 const fieldShellClass =
-  "group grid h-16 min-w-0 grid-cols-[1.125rem_minmax(0,1fr)_2rem] grid-rows-[auto_auto] items-center gap-x-3 rounded-md border border-border/70 bg-background/90 px-4 py-3 shadow-sm transition hover:border-hover-blue-border hover:bg-hover-blue/35 focus-within:border-primary/55 focus-within:bg-background focus-within:ring-4 focus-within:ring-primary/10";
+  "group grid h-16 min-w-0 grid-cols-[1.125rem_minmax(0,1fr)_2rem] grid-rows-[auto_auto] items-center gap-x-3 rounded-2xl border border-foreground/10 bg-muted/50 px-3 py-3 transition hover:border-[#705282]/50 focus-within:border-primary/55 focus-within:bg-background focus-within:ring-4 focus-within:ring-primary/10";
 
 const fieldLabelClass =
-  "col-start-2 row-start-1 truncate text-[10px] font-black uppercase leading-none tracking-[0.16em] text-muted-foreground transition group-focus-within:text-primary";
+  "col-start-2 row-start-1 truncate text-xs font-semibold leading-none text-muted-foreground transition group-focus-within:text-primary";
 
 const fieldIconClass =
   "pointer-events-none col-start-1 row-span-2 row-start-1 h-4 w-4 self-center text-primary/70 transition group-focus-within:text-primary";
@@ -56,6 +65,7 @@ export function LocationField({
   onValueChange,
   onCitySlugChange,
   onCoordinatesChange,
+  inline = false,
   autoDetect = false,
   labels,
 }: LocationFieldProps) {
@@ -68,11 +78,6 @@ export function LocationField({
   const [status, setStatus] = useState("");
   const [isLocating, setIsLocating] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
-  const [suggestionsPosition, setSuggestionsPosition] = useState({
-    left: 16,
-    top: 16,
-    width: 320,
-  });
   const suggestions = useMemo(
     () => getLocationSuggestions(cities, value, 6),
     [cities, value],
@@ -110,29 +115,7 @@ export function LocationField({
     setIsFocused(false);
   }
 
-  const updateSuggestionsPosition = useCallback(() => {
-    const rect = containerRef.current?.getBoundingClientRect();
-
-    if (!rect) {
-      return;
-    }
-
-    const viewportPadding = 16;
-    const width = Math.min(
-      Math.max(rect.width, 280),
-      window.innerWidth - viewportPadding * 2,
-    );
-    const left = Math.min(
-      Math.max(rect.left, viewportPadding),
-      window.innerWidth - width - viewportPadding,
-    );
-
-    setSuggestionsPosition({
-      left,
-      top: rect.bottom + 8,
-      width,
-    });
-  }, []);
+  usePickerPosition(containerRef, suggestionsRef, hasMounted && isFocused && suggestions.length > 0);
 
   const detectCurrentLocation = useCallback(() => {
     if (!navigator.geolocation) {
@@ -201,21 +184,6 @@ export function LocationField({
   }, []);
 
   useEffect(() => {
-    if (!isFocused || suggestions.length === 0) {
-      return;
-    }
-
-    updateSuggestionsPosition();
-    window.addEventListener("resize", updateSuggestionsPosition);
-    window.addEventListener("scroll", updateSuggestionsPosition, true);
-
-    return () => {
-      window.removeEventListener("resize", updateSuggestionsPosition);
-      window.removeEventListener("scroll", updateSuggestionsPosition, true);
-    };
-  }, [isFocused, suggestions.length, updateSuggestionsPosition]);
-
-  useEffect(() => {
     if (hasAutoDetected.current || !autoDetect || value.trim()) {
       return;
     }
@@ -228,19 +196,18 @@ export function LocationField({
     isFocused && suggestions.length > 0 ? (
       <div
         ref={suggestionsRef}
-        style={{
-          left: suggestionsPosition.left,
-          top: suggestionsPosition.top,
-          width: suggestionsPosition.width,
-        }}
-        className="fixed z-[9999] overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lift"
+        className={
+          inline
+            ? "fixed z-50 overflow-y-auto overscroll-contain rounded-2xl border border-foreground/10 bg-card p-1.5 text-card-foreground shadow-2xl"
+            : "fixed z-[9999] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lift"
+        }
       >
         {suggestions.map((suggestion) => (
           <button
             key={suggestion.id}
             type="button"
             onClick={() => selectSuggestion(suggestion)}
-            className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition hover:bg-hover-blue hover:text-hover-blue-foreground"
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-sm transition hover:bg-muted"
           >
             <span>
               <span className="block font-bold">{suggestion.label}</span>
@@ -253,38 +220,88 @@ export function LocationField({
                     )}
               </span>
             </span>
-            <span className="shrink-0 rounded-md bg-muted px-2 py-1 text-xs font-bold">
-              {suggestion.city.name}
-            </span>
+            {suggestion.kind !== "city" ? (
+              <span className="max-w-[45%] truncate rounded-full bg-muted px-2 py-1 text-xs font-semibold">
+                {suggestion.city.name}
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
     ) : null;
 
   return (
-    <div ref={containerRef} className={`${fieldShellClass} relative`}>
-      <MapPin className={fieldIconClass} />
-      <label htmlFor={inputId} className={fieldLabelClass}>
+    <div
+      ref={containerRef}
+      data-search-options={inline && suggestionsList ? "" : undefined}
+      onKeyDown={(event) => {
+        if (inline && isFocused && event.key === "Escape") {
+          setIsFocused(false);
+        }
+      }}
+      onBlur={(event) => {
+        if (
+          inline &&
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        ) {
+          setIsFocused(false);
+        }
+      }}
+      className={
+        inline
+          ? "grid min-w-0 grid-cols-[1.125rem_minmax(0,1fr)_2rem] items-center gap-x-3 rounded-2xl border border-foreground/10 bg-muted/50 px-3 py-2 focus-within:border-[#705282] dark:focus-within:border-[#ffd54d]"
+          : `${fieldShellClass} relative`
+      }
+    >
+      <MapPin
+        aria-hidden
+        className={
+          inline
+            ? "row-start-1 row-span-2 h-5 w-5 text-[#563963] dark:text-[#ffd54d]"
+            : fieldIconClass
+        }
+      />
+      <label
+        htmlFor={inputId}
+        className={
+          inline
+            ? "col-start-2 row-start-1 text-xs font-semibold text-muted-foreground"
+            : fieldLabelClass
+        }
+      >
         {labels.label}
       </label>
       <Input
         id={inputId}
-        list={suggestionId}
+        list={inline ? undefined : suggestionId}
+        onClick={inline ? () => setIsFocused(true) : undefined}
+        autoComplete={inline ? "off" : undefined}
         value={value}
         onChange={(event) => updateLocation(event.target.value)}
         onFocus={() => {
-          updateSuggestionsPosition();
           setIsFocused(true);
         }}
-        className={fieldControlClass}
+        className={
+          inline
+            ? "col-start-2 row-start-2 h-7 min-w-0 border-0 bg-transparent p-0 text-base font-semibold tracking-tight shadow-none placeholder:font-normal focus-visible:ring-0"
+            : fieldControlClass
+        }
         placeholder={labels.placeholder}
       />
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        className="col-start-3 row-span-2 row-start-1 h-8 w-8 self-center rounded-md"
-        onClick={detectCurrentLocation}
+        className={
+          inline
+            ? "col-start-3 row-span-2 row-start-1 h-9 w-9 rounded-full bg-card text-foreground shadow-sm hover:bg-[#ffd54d] hover:text-[#211529]"
+            : "col-start-3 row-span-2 row-start-1 h-8 w-8 self-center rounded-md"
+        }
+        onClick={() => {
+          setIsFocused(false);
+          detectCurrentLocation();
+        }}
         aria-label={labels.useCurrent}
         title={labels.useCurrent}
       >
@@ -303,7 +320,9 @@ export function LocationField({
         ))}
       </datalist>
       {hasMounted && suggestionsList
-        ? createPortal(suggestionsList, document.body)
+        ? inline
+          ? suggestionsList
+          : createPortal(suggestionsList, document.body)
         : null}
       {status ? (
         <span className="sr-only" aria-live="polite">

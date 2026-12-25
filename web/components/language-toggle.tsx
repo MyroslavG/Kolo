@@ -22,7 +22,7 @@ export function LanguageToggle({ locale }: LanguageToggleProps) {
   return (
     <div
       aria-label={labels.label}
-      className="grid grid-cols-2 rounded-md border bg-background/80 p-0.5 shadow-sm"
+      className="grid grid-cols-2 rounded-full border bg-background/60 p-0.5"
       role="group"
     >
       {(["uk", "en"] as const).map((item) => (
@@ -30,7 +30,7 @@ export function LanguageToggle({ locale }: LanguageToggleProps) {
           key={item}
           aria-pressed={locale === item}
           className={cn(
-            "h-8 px-2 text-xs",
+            "h-8 rounded-full px-2 text-xs",
             locale === item
               ? "bg-primary text-primary-foreground"
               : "bg-transparent shadow-none hover:bg-hover-blue hover:text-hover-blue-foreground",

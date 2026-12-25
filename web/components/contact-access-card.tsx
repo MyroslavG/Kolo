@@ -9,18 +9,18 @@ const labels = {
   uk: {
     action: "Увійти через Google",
     contactText:
-      "Телефон, сайт, Instagram та адресу бізнесу видно лише після входу.",
-    contactTitle: "Увійдіть, щоб побачити контакти",
-    mapText: "Адреси та карта доступні після входу.",
-    mapTitle: "Увійдіть, щоб побачити локації",
+      "Після входу ви побачите контактні дані, які додав власник.",
+    contactTitle: "Як зв’язатися",
+    mapText: "Увійдіть, щоб переглянути адреси на карті.",
+    mapTitle: "Бізнеси на карті",
   },
   en: {
     action: "Sign in with Google",
     contactText:
-      "Phone, website, Instagram, and business address are visible after sign-in.",
-    contactTitle: "Sign in to view contacts",
-    mapText: "Addresses and the map are available after sign-in.",
-    mapTitle: "Sign in to view locations",
+      "Sign in to see the contact details shared by the owner.",
+    contactTitle: "Get in touch",
+    mapText: "Sign in to see business addresses on the map.",
+    mapTitle: "Businesses on the map",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -44,22 +44,22 @@ export function ContactAccessCard({
   return (
     <div
       className={cn(
-        "rounded-lg border bg-background p-4 text-sm shadow-sm",
+        "rounded-[1.25rem] bg-[#f1ebf6] p-5 text-sm text-[#211529] dark:bg-[#33243f] dark:text-white",
         className,
       )}
     >
-      <div className="flex gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+      <div className="flex flex-col gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ffd54d] text-[#211529]">
           <Lock className="h-4 w-4" />
         </span>
         <div>
-          <h3 className="font-black">{title}</h3>
-          <p className="mt-1 leading-6 text-muted-foreground">{text}</p>
+          <h3 className="text-xl font-extrabold leading-tight tracking-tight">{title}</h3>
+          <p className="mt-1.5 leading-6 text-[#503a5b] dark:text-white/80">{text}</p>
         </div>
       </div>
       <form action={signInWithGoogle} className="mt-4">
         <input name="next" type="hidden" value={nextPath} />
-        <Button className="w-full" type="submit">
+        <Button className="h-11 w-full rounded-full" variant="brand" type="submit">
           {copy.action}
         </Button>
       </form>

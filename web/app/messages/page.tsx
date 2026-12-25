@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Inbox, MessageCircle, SendHorizontal } from "lucide-react";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { Inbox, SendHorizontal } from "lucide-react";
 
-import { signInWithGoogle } from "@/app/auth/actions";
+import { SignInPanel } from "@/components/sign-in-panel";
 import { sendBusinessMessage } from "@/app/messages/actions";
 import { BusinessLogo } from "@/components/business-logo";
 import { MessageAutoRefresh } from "@/components/message-auto-refresh";
@@ -73,25 +73,12 @@ export default async function MessagesPage({ searchParams }: MessagesPageProps) 
   const user = await getCurrentUser();
 
   if (!user) {
-    return (
-      <section className="container py-12">
-        <Card className="mx-auto max-w-xl border-white/70 bg-card/95 text-center shadow-sm dark:border-white/10">
-          <CardContent className="grid gap-5 p-8">
-            <MessageCircle className="mx-auto h-12 w-12 text-primary" />
-            <div>
-              <Badge variant="accent">{labels.kicker}</Badge>
-              <h1 className="mt-4 text-3xl font-black">{labels.signInTitle}</h1>
-            </div>
-            <form action={signInWithGoogle}>
-              <input type="hidden" name="next" value="/messages" />
-              <Button type="submit" size="lg">
-                {labels.signIn}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </section>
-    );
+    const params = new URLSearchParams();
+    for (const key of ["business", "conversation", "return"] as const) {
+      const value = resolvedSearchParams[key];
+      if (typeof value === "string" && value) params.set(key, value);
+    }
+    return <SignInPanel locale={locale} next={params.size ? "/messages?" + params : "/messages"} />;
   }
 
   const inbox = await getBusinessInbox(
@@ -103,30 +90,29 @@ export default async function MessagesPage({ searchParams }: MessagesPageProps) 
   const hasMessageError = resolvedSearchParams.error === "message";
 
   return (
-    <section className="container py-8 md:py-12">
+    <section className="container pb-12 pt-4 sm:pt-6">
       <MessageAutoRefresh />
-      <div className="mb-6 max-w-3xl">
-        <Badge variant="accent">{labels.kicker}</Badge>
-        <h1 className="mt-4 text-4xl font-black tracking-normal md:text-5xl">
+      <div className="mb-5 rounded-[1.75rem] bg-[#211529] p-5 text-white sm:p-8">
+        <h1 className="text-4xl font-extrabold tracking-[-0.045em] sm:text-5xl">
           {labels.title}
         </h1>
-        <p className="mt-3 text-muted-foreground">{labels.intro}</p>
+        <p className="mt-2 text-white/75">{labels.intro}</p>
       </div>
 
       {inbox.conversations.length === 0 && !selectedConversation && !inbox.pendingBusiness ? (
-        <Card className="border-dashed bg-card/80">
+        <Card className="rounded-3xl border-foreground/10 bg-card">
           <CardContent className="grid gap-3 p-8 text-center">
             <Inbox className="mx-auto h-10 w-10 text-primary" />
             <h2 className="text-2xl font-black">{labels.emptyTitle}</h2>
             <p className="text-sm text-muted-foreground">{labels.emptyText}</p>
-            <Button asChild className="mx-auto mt-2">
+            <Button asChild className="mx-auto mt-2 rounded-full">
               <Link href="/search">{common.search}</Link>
             </Button>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid min-h-[620px] gap-4 lg:grid-cols-[360px_1fr]">
-          <Card className="overflow-hidden border-border bg-card shadow-sm">
+        <div className="grid min-h-[min(620px,75dvh)] grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+          <Card className="min-w-0 overflow-hidden rounded-3xl border-foreground/10 bg-card shadow-sm">
             <div className="border-b px-4 py-3">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-black">{labels.kicker}</h2>
@@ -135,7 +121,7 @@ export default async function MessagesPage({ searchParams }: MessagesPageProps) 
                 ) : null}
               </div>
             </div>
-            <nav className="grid max-h-[620px] overflow-y-auto p-2">
+            <nav className="grid max-h-[30dvh] overflow-y-auto overscroll-contain p-2 lg:max-h-[620px]">
               {inbox.conversations.map((conversation) => (
                 <ConversationLink
                   conversation={conversation}
@@ -149,7 +135,7 @@ export default async function MessagesPage({ searchParams }: MessagesPageProps) 
             </nav>
           </Card>
 
-          <Card className="flex min-h-[620px] flex-col overflow-hidden border-border bg-card shadow-sm">
+          <Card className="flex min-h-[min(620px,70dvh)] min-w-0 flex-col overflow-hidden rounded-3xl border-foreground/10 bg-card shadow-sm">
             {selectedConversation ? (
               <>
                 <MessageReadMarker conversationId={selectedConversation.id} />
@@ -168,10 +154,10 @@ export default async function MessagesPage({ searchParams }: MessagesPageProps) 
                         key={message.id}
                       >
                         <div
-                          className={`max-w-[78%] rounded-lg px-4 py-3 text-sm leading-6 shadow-sm ${
+                          className={`max-w-[88%] rounded-[1.25rem] px-4 py-3 text-sm leading-6 shadow-sm [overflow-wrap:anywhere] sm:max-w-[78%] ${
                             isMine
-                              ? "bg-primary text-primary-foreground"
-                              : "border bg-background text-foreground"
+                              ? "rounded-br-md bg-[#211529] text-white dark:bg-[#ffd54d] dark:text-[#211529]"
+                              : "rounded-bl-md border border-foreground/10 bg-card text-foreground"
                           }`}
                         >
                           <p>{message.body}</p>
@@ -191,7 +177,7 @@ export default async function MessagesPage({ searchParams }: MessagesPageProps) 
                 </div>
                 <form
                   action={sendBusinessMessage}
-                  className="grid gap-3 border-t bg-background p-4"
+                  className="grid min-w-0 grid-cols-1 gap-3 border-t bg-card p-4 [&_textarea]:min-w-0 [&_textarea]:rounded-2xl [&_textarea]:bg-muted/40 [&_textarea]:text-base"
                 >
                   <input
                     type="hidden"
@@ -209,7 +195,7 @@ export default async function MessagesPage({ searchParams }: MessagesPageProps) 
                     placeholder={labels.composePlaceholder}
                     required
                   />
-                  <Button className="justify-self-end" type="submit">
+                  <Button className="h-11 justify-self-end rounded-full px-6" variant="brand" type="submit">
                     <SendHorizontal className="h-4 w-4" />
                     {labels.send}
                   </Button>
@@ -224,7 +210,7 @@ export default async function MessagesPage({ searchParams }: MessagesPageProps) 
                 <div className="flex-1 space-y-3 overflow-y-auto bg-muted/30 p-4 md:p-6" />
                 <form
                   action={sendBusinessMessage}
-                  className="grid gap-3 border-t bg-background p-4"
+                  className="grid min-w-0 grid-cols-1 gap-3 border-t bg-card p-4 [&_textarea]:min-w-0 [&_textarea]:rounded-2xl [&_textarea]:bg-muted/40 [&_textarea]:text-base"
                 >
                   <input
                     type="hidden"
@@ -242,7 +228,7 @@ export default async function MessagesPage({ searchParams }: MessagesPageProps) 
                     placeholder={labels.composePlaceholder}
                     required
                   />
-                  <Button className="justify-self-end" type="submit">
+                  <Button className="h-11 justify-self-end rounded-full px-6" variant="brand" type="submit">
                     <SendHorizontal className="h-4 w-4" />
                     {labels.send}
                   </Button>

@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { type ReactNode, useActionState, useEffect, useState } from "react";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { type FormEvent, type ReactNode, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   BarChart3,
@@ -34,13 +34,13 @@ import { BusinessKeywordInput } from "@/components/business-keyword-input";
 import { BusinessLogo } from "@/components/business-logo";
 import { BusinessReferralKit } from "@/components/business-referral-kit";
 import { Badge } from "@/components/ui/badge";
+import { ListingMediaField, prepareListingPhotos } from "@/components/listing-media-field";
+import { DashboardDialog } from "@/components/dashboard-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
+  DialogClose,
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -56,6 +56,7 @@ import type {
 } from "@/lib/supabase/database.types";
 import type { Category, City } from "@/lib/types";
 import {
+  cn,
   formatExternalUrl,
   formatInstagramHandle,
   formatPriceWithCurrency,
@@ -85,6 +86,14 @@ type DashboardBusinessEditorProps = {
 
 const text = {
   uk: {
+    cancel: "Скасувати",
+    removeTitle: "Видалити запис?",
+    removeNote: "Запис зникне з профілю бізнесу. Відновити його буде неможливо.",
+    gallery: "Фото",
+    eventSection: "Коли й де",
+    pricingSection: "Ціна та умови",
+    retry: "Не вдалося зберегти зміни. Спробуйте ще раз.",
+    removeError: "Не вдалося видалити запис. Спробуйте ще раз.",
     businessName: "Назва бізнесу",
     category: "Категорія",
     otherCategory: "Інше",
@@ -95,14 +104,13 @@ const text = {
     description: "Опис бізнесу",
     keywords: "Ключові слова для пошуку",
     keywordsAdd: "Додати слово",
-    keywordsHelper:
-      "Додайте 3-10 слів або фраз, за якими клієнти можуть знайти ваш бізнес.",
+    keywordsHelper: "Вводьте слова чи фрази через кому або натискайте Enter.",
     keywordsHint:
       "нігті, манікюр, ремонт iPhone",
     edit: "Редагувати",
     editTitle: "Редагувати профіль бізнесу",
     logoFile: "Логотип",
-    logoHint: "Завантажте новий файл, щоб замінити поточний логотип. PNG, JPG, WebP, GIF або SVG до 2 MB.",
+    logoHint: "PNG, JPG, WebP, GIF або SVG до 2 МБ.",
     servesAllCanada: "Онлайн · по всій Канаді",
     servesAllCanadaHint:
       "Показувати цей бізнес у пошуку для будь-якого міста або локації в Канаді.",
@@ -137,7 +145,7 @@ const text = {
     productTitle: "Назва продукту",
     contentDescription: "Опис",
     image: "Фото",
-    imageHint: "PNG, JPG, WebP або GIF до 5 MB.",
+    imageHint: "PNG, JPG, WebP або GIF. До 5 МБ кожне, разом менше ніж 6 МБ.",
     price: "Ціна",
     free: "Безкоштовно",
     dateTime: "Дата і час",
@@ -159,8 +167,9 @@ const text = {
     performanceDescription:
       "Показуємо підсумки дій із профілем без даних про відвідувачів.",
     profileViews: "Перегляди профілю",
-    uniqueViewers: "Люди, які переглянули",
-    contactActions: "Дії з контактами",
+    uniqueViewers: "Унікальні відвідувачі",
+    contactActions: "Натискання на контакти",
+    monthlyClicks: "Натискання на контакти",
     referralVisits: "Переходи за вашим посиланням",
     add: "Додати",
     update: "Оновити",
@@ -169,6 +178,14 @@ const text = {
     emptyPrice: "Не вказано",
   },
   en: {
+    cancel: "Cancel",
+    removeTitle: "Delete this item?",
+    removeNote: "This will remove it from the business profile. This action cannot be undone.",
+    gallery: "Photos",
+    eventSection: "Date and location",
+    pricingSection: "Pricing and options",
+    retry: "Couldn’t save your changes. Please try again.",
+    removeError: "Couldn’t delete this item. Please try again.",
     businessName: "Business name",
     category: "Category",
     otherCategory: "Other",
@@ -179,14 +196,13 @@ const text = {
     description: "Business description",
     keywords: "Search keywords",
     keywordsAdd: "Add keyword",
-    keywordsHelper:
-      "Add 3-10 words or phrases customers can use to find your business.",
+    keywordsHelper: "Separate search words or phrases with commas or press Enter.",
     keywordsHint:
       "nails, manicure, iPhone repair",
     edit: "Edit",
     editTitle: "Edit business profile",
     logoFile: "Logo",
-    logoHint: "Upload a new file to replace the current logo. PNG, JPG, WebP, GIF, or SVG up to 2 MB.",
+    logoHint: "PNG, JPG, WebP, GIF or SVG up to 2 MB.",
     servesAllCanada: "Online · Canada-wide",
     servesAllCanadaHint:
       "Show this business in search for any city or location in Canada.",
@@ -221,7 +237,7 @@ const text = {
     productTitle: "Product name",
     contentDescription: "Description",
     image: "Photo",
-    imageHint: "PNG, JPG, WebP, or GIF up to 5 MB.",
+    imageHint: "PNG, JPG, WebP or GIF. Up to 5 MB each, under 6 MB combined.",
     price: "Price",
     free: "Free",
     dateTime: "Date and time",
@@ -243,8 +259,9 @@ const text = {
     performanceDescription:
       "See profile activity totals without exposing visitor information.",
     profileViews: "Profile views",
-    uniqueViewers: "People reached",
-    contactActions: "Contact actions",
+    uniqueViewers: "Unique visitors",
+    contactActions: "Contact clicks",
+    monthlyClicks: "Contact clicks",
     referralVisits: "Visits from your link",
     add: "Add",
     update: "Update",
@@ -271,11 +288,7 @@ export function DashboardBusinessEditor({
   registration,
 }: DashboardBusinessEditorProps) {
   const labels = text[locale];
-  const router = useRouter();
-  const [state, formAction, isPending] = useActionState(
-    updateBusinessRegistration,
-    initialState,
-  );
+
   const initialCategorySlug = categories.some(
     (category) => category.slug === registration.category_slug,
   )
@@ -283,6 +296,12 @@ export function DashboardBusinessEditor({
     : "other";
   const [categorySlug, setCategorySlug] = useState(initialCategorySlug);
   const [isProfileEditorOpen, setIsProfileEditorOpen] = useState(false);
+
+  function toggleProfile(open: boolean) {
+    if (open) setCategorySlug(initialCategorySlug);
+    setIsProfileEditorOpen(open);
+  }
+
   const category = categories.find(
     (candidate) => candidate.slug === registration.category_slug,
   );
@@ -316,23 +335,17 @@ export function DashboardBusinessEditor({
   const productItems = contentItems.filter(
     (item) => item.content_type === "product",
   );
-  useEffect(() => {
-    if (state.ok) {
-      router.refresh();
-    }
-  }, [router, state.ok]);
 
   return (
     <Card
       id={`business-${registration.id}`}
-      className="scroll-mt-24 overflow-hidden border-white/70 bg-card/95 shadow-sm dark:border-white/10"
+      className="min-w-0 scroll-mt-24 overflow-hidden rounded-[1.75rem] border-foreground/10 bg-card shadow-sm"
     >
       <CardContent className="p-0">
-        <div className="relative border-b bg-[linear-gradient(135deg,hsl(var(--primary)/0.12),hsl(var(--accent)/0.15)_42%,hsl(var(--background)))] p-5">
-          <div className="absolute inset-0 bg-[linear-gradient(90deg,transparent_0,transparent_31px,hsl(var(--foreground)/0.045)_32px),linear-gradient(0deg,transparent_0,transparent_31px,hsl(var(--foreground)/0.045)_32px)] bg-[size:32px_32px]" />
-          <div className="relative flex items-start justify-between gap-3">
+        <div className="border-b border-foreground/5 bg-[#f1ebf6] p-5 dark:bg-[#33243f] sm:p-7">
+          <div className="flex min-w-0 items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <div className="flex max-w-full flex-wrap items-center gap-2">
+              <div className="flex max-w-full flex-wrap items-center gap-2 [&>div]:rounded-full">
                 <Badge variant="accent">
                   {category?.name ?? registration.category_slug}
                 </Badge>
@@ -341,7 +354,7 @@ export function DashboardBusinessEditor({
                 ) : null}
                 <StatusBadge status={registration.status} labels={labels} />
               </div>
-              <h2 className="mt-4 text-3xl font-black leading-tight tracking-normal">
+              <h2 className="mt-3 text-3xl font-extrabold leading-tight tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-4xl">
                 {registration.business_name}
               </h2>
               <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
@@ -351,25 +364,25 @@ export function DashboardBusinessEditor({
               </p>
             </div>
             <BusinessLogo
-              className="h-16 w-16 bg-background/85"
+              className="size-14 shrink-0 rounded-2xl bg-white sm:size-20"
               logoUrl={logoUrl}
               name={registration.business_name}
             />
           </div>
         </div>
 
-        <div className="grid items-start gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
-          <div className="grid min-w-0 gap-4">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,34%)]">
+          <div className="grid min-w-0 grid-cols-1 gap-5">
             <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">
               {registration.description}
             </p>
 
-            <section className="rounded-lg border bg-background/70 p-4">
-              <h3 className="text-base font-black">{labels.contacts}</h3>
+            <section className="min-w-0 rounded-3xl bg-muted/40 p-4 sm:p-5">
+              <h3 className="text-xl font-extrabold tracking-tight">{labels.contacts}</h3>
               {contacts.length > 0 ? (
                 <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
                   {contacts.map(({ icon: Icon, label, value }) => (
-                    <div className="min-w-0 rounded-md bg-muted/50 px-3 py-2.5" key={label}>
+                    <div className="min-w-0 rounded-2xl bg-card px-4 py-3" key={label}>
                       <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                         <Icon aria-hidden="true" className="size-4 shrink-0" />
                         {label}
@@ -384,7 +397,7 @@ export function DashboardBusinessEditor({
             </section>
 
             {registration.review_note ? (
-              <p className="rounded-lg border bg-muted/70 p-4 text-sm leading-6">
+              <p className="rounded-2xl border border-foreground/10 bg-muted/70 p-4 text-sm leading-6">
                 <span className="font-bold">{labels.reviewed}:</span>{" "}
                 {registration.review_note}
               </p>
@@ -396,118 +409,111 @@ export function DashboardBusinessEditor({
                 monthlySummary={monthlySummary}
                 suggestion={performanceSuggestion?.label}
                 eventSectionId={performanceSuggestion?.panel === "events" ? `events-${registration.id}` : undefined}
-                onEdit={() => setIsProfileEditorOpen(true)}
+                onEdit={() => toggleProfile(true)}
               />
             ) : null}
           </div>
 
-          <aside className="grid min-w-0 gap-3">
-            <Dialog open={isProfileEditorOpen} onOpenChange={setIsProfileEditorOpen}>
+          <aside className="grid min-w-0 grid-cols-1 gap-3">
+            <Dialog open={isProfileEditorOpen} onOpenChange={toggleProfile}>
               <DialogTrigger asChild>
-                <Button className="w-full justify-center" type="button">
+                <Button className="h-12 w-full justify-center rounded-full" variant="brand" type="button">
                   <Edit3 className="h-4 w-4" />
                   {labels.edit}
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
-                <DialogHeader>
-                  <DialogTitle>{labels.editTitle}</DialogTitle>
-                </DialogHeader>
-                <form action={formAction} className="grid gap-5">
-                  <input type="hidden" name="id" value={registration.id} />
+              <ListingEditor
+                action={updateBusinessRegistration}
+                labels={labels}
+                locale={locale}
+                onClose={() => setIsProfileEditorOpen(false)}
+                title={labels.editTitle}
+                submit={labels.save}
+                size="lg"
+              >
+                <input type="hidden" name="id" value={registration.id} />
+                <ListingMediaField
+                  logo
+                  label={labels.logoFile}
+                  locale={locale}
+                  current={logoUrl ? [logoUrl] : []}
+                  id={`logoFile-${registration.id}`}
+                  hint={labels.logoHint}
+                />
 
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="grid gap-2">
-                      <FieldLabel
-                        htmlFor={`businessName-${registration.id}`}
-                        badge={labels.required}
-                      >
-                        {labels.businessName}
-                      </FieldLabel>
-                      <Input
-                        id={`businessName-${registration.id}`}
-                        name="businessName"
-                        defaultValue={registration.business_name}
-                        required
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <FieldLabel
-                        htmlFor={`categorySlug-${registration.id}`}
-                        badge={labels.required}
-                      >
-                        {labels.category}
-                      </FieldLabel>
-                      <select
-                        id={`categorySlug-${registration.id}`}
-                        name="categorySlug"
-                        value={categorySlug}
-                        onChange={(event) => setCategorySlug(event.target.value)}
-                        required
-                        className="h-11 rounded-md border border-input bg-background/85 px-3 text-sm shadow-sm outline-none transition focus:border-primary/45 focus:ring-2 focus:ring-ring/25"
-                      >
-                        {categories.map((item) => (
-                          <option key={item.slug} value={item.slug}>
-                            {item.name}
-                          </option>
-                        ))}
-                        <option value="other">{labels.otherCategory}</option>
-                      </select>
-                      {categorySlug === "other" ? (
-                        <p className="rounded-md border border-hover-blue-border bg-hover-blue/35 px-3 py-2 text-xs font-semibold leading-5 text-hover-blue-foreground">
-                          {labels.otherCategoryNote}
-                        </p>
-                      ) : null}
-                    </div>
+                <div className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
+                  <div className="grid min-w-0 gap-2">
+                    <FieldLabel
+                      htmlFor={`businessName-${registration.id}`}
+                      badge={labels.required}
+                    >
+                      {labels.businessName}
+                    </FieldLabel>
+                    <Input
+                      id={`businessName-${registration.id}`}
+                      name="businessName"
+                      defaultValue={registration.business_name}
+                      required
+                    />
                   </div>
-
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="grid gap-2">
-                      <FieldLabel
-                        htmlFor={`city-${registration.id}`}
-                        badge={labels.required}
-                      >
-                        {labels.city}
-                      </FieldLabel>
-                      <input
-                        id={`city-${registration.id}`}
-                        name="city"
-                        defaultValue={registration.city}
-                        required
-                        list={`dashboard-cities-${registration.id}`}
-                        className="h-11 rounded-md border border-input bg-background/85 px-3 text-sm shadow-sm outline-none transition placeholder:text-muted-foreground focus:border-primary/45 focus:ring-2 focus:ring-ring/25"
-                      />
-                      <datalist id={`dashboard-cities-${registration.id}`}>
-                        {cities.map((city) => (
-                          <option key={city.slug} value={city.name} />
-                        ))}
-                      </datalist>
-                    </div>
-                    <div className="grid gap-2">
-                      <FieldLabel
-                        htmlFor={`logoFile-${registration.id}`}
-                        badge={labels.optional}
-                      >
-                        {labels.logoFile}
-                      </FieldLabel>
-                      <Input
-                        id={`logoFile-${registration.id}`}
-                        name="logoFile"
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {labels.logoHint}
+                  <div className="grid min-w-0 gap-2">
+                    <FieldLabel
+                      htmlFor={`categorySlug-${registration.id}`}
+                      badge={labels.required}
+                    >
+                      {labels.category}
+                    </FieldLabel>
+                    <select
+                      id={`categorySlug-${registration.id}`}
+                      name="categorySlug"
+                      value={categorySlug}
+                      onChange={(event) => setCategorySlug(event.target.value)}
+                      required
+                      className="h-11 min-w-0 max-w-full rounded-2xl border border-foreground/15 bg-muted/40 px-3 text-sm shadow-sm outline-none transition focus:border-primary/45 focus:ring-2 focus:ring-ring/25"
+                    >
+                      {categories.map((item) => (
+                        <option key={item.slug} value={item.slug}>
+                          {item.name}
+                        </option>
+                      ))}
+                      <option value="other">{labels.otherCategory}</option>
+                    </select>
+                    {categorySlug === "other" ? (
+                      <p className="rounded-md border border-hover-blue-border bg-hover-blue/35 px-3 py-2 text-xs font-semibold leading-5 text-hover-blue-foreground">
+                        {labels.otherCategoryNote}
                       </p>
-                    </div>
+                    ) : null}
                   </div>
+                </div>
 
-                  <label className="flex items-start gap-3 rounded-lg border bg-muted/40 p-4">
+                <div className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
+                  <div className="grid min-w-0 gap-2">
+                    <FieldLabel
+                      htmlFor={`city-${registration.id}`}
+                      badge={labels.required}
+                    >
+                      {labels.city}
+                    </FieldLabel>
+                    <input
+                      id={`city-${registration.id}`}
+                      name="city"
+                      defaultValue={registration.city}
+                      required
+                      list={`dashboard-cities-${registration.id}`}
+                      className="h-11 min-w-0 max-w-full rounded-2xl border border-foreground/15 bg-muted/40 px-3 text-sm shadow-sm outline-none transition placeholder:text-muted-foreground focus:border-primary/45 focus:ring-2 focus:ring-ring/25"
+                    />
+                    <datalist id={`dashboard-cities-${registration.id}`}>
+                      {cities.map((city) => (
+                        <option key={city.slug} value={city.name} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <label className="flex min-w-0 cursor-pointer items-start gap-3 rounded-2xl border-0 bg-muted/50 p-4">
                     <input
                       name="servesAllCanada"
                       type="checkbox"
                       defaultChecked={registration.serves_all_canada}
-                      className="mt-1 h-4 w-4 rounded border-input accent-primary"
+                      className="mt-1 h-4 w-4 shrink-0 rounded border-input accent-primary"
                     />
                     <span>
                       <span className="block text-sm font-bold">
@@ -518,117 +524,106 @@ export function DashboardBusinessEditor({
                       </span>
                     </span>
                   </label>
+                </div>
 
-                  <div className="grid gap-2">
+                <div className="grid min-w-0 gap-2">
+                  <FieldLabel
+                    htmlFor={`description-${registration.id}`}
+                    badge={labels.required}
+                  >
+                    {labels.description}
+                  </FieldLabel>
+                  <Textarea
+                    id={`description-${registration.id}`}
+                    name="description"
+                    defaultValue={registration.description}
+                    required
+                    rows={4}
+                  />
+                </div>
+
+                <div className="grid min-w-0 gap-2">
+                  <FieldLabel
+                    htmlFor={`keywords-${registration.id}`}
+                    badge={labels.required}
+                  >
+                    {labels.keywords}
+                  </FieldLabel>
+                  <BusinessKeywordInput
+                    addLabel={labels.keywordsAdd}
+                    defaultValue={registration.keywords}
+                    helper={labels.keywordsHelper}
+                    id={`keywords-${registration.id}`}
+                    name="keywords"
+                    placeholder={labels.keywordsHint}
+                  />
+                </div>
+
+                <h3 className="mt-2 text-xl font-extrabold tracking-tight">{labels.contacts}</h3>
+                <div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
+                  <div className="grid min-w-0 gap-2">
                     <FieldLabel
-                      htmlFor={`description-${registration.id}`}
-                      badge={labels.required}
+                      htmlFor={`address-${registration.id}`}
+                      badge={labels.optional}
                     >
-                      {labels.description}
+                      {labels.address}
                     </FieldLabel>
-                    <Textarea
-                      id={`description-${registration.id}`}
-                      name="description"
-                      defaultValue={registration.description}
-                      required
-                      rows={4}
+                    <Input
+                      id={`address-${registration.id}`}
+                      name="address"
+                      defaultValue={registration.address ?? ""}
                     />
                   </div>
-
-                  <div className="grid gap-2">
+                  <div className="grid min-w-0 gap-2">
                     <FieldLabel
-                      htmlFor={`keywords-${registration.id}`}
-                      badge={labels.required}
+                      htmlFor={`phone-${registration.id}`}
+                      badge={labels.optional}
                     >
-                      {labels.keywords}
+                      {labels.phone}
                     </FieldLabel>
-                    <BusinessKeywordInput
-                      addLabel={labels.keywordsAdd}
-                      defaultValue={registration.keywords}
-                      helper={labels.keywordsHelper}
-                      id={`keywords-${registration.id}`}
-                      name="keywords"
-                      placeholder={labels.keywordsHint}
+                    <Input
+                      id={`phone-${registration.id}`}
+                      name="phone"
+                      type="tel"
+                      defaultValue={registration.phone ?? ""}
                     />
                   </div>
+                </div>
 
-                  <div className="grid gap-4 border-t pt-5 md:grid-cols-2">
-                    <div className="grid gap-2">
-                      <FieldLabel
-                        htmlFor={`address-${registration.id}`}
-                        badge={labels.optional}
-                      >
-                        {labels.address}
-                      </FieldLabel>
-                      <Input
-                        id={`address-${registration.id}`}
-                        name="address"
-                        defaultValue={registration.address ?? ""}
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <FieldLabel
-                        htmlFor={`phone-${registration.id}`}
-                        badge={labels.optional}
-                      >
-                        {labels.phone}
-                      </FieldLabel>
-                      <Input
-                        id={`phone-${registration.id}`}
-                        name="phone"
-                        type="tel"
-                        defaultValue={registration.phone ?? ""}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="grid gap-2">
-                      <FieldLabel
-                        htmlFor={`website-${registration.id}`}
-                        badge={labels.optional}
-                      >
-                        {labels.website}
-                      </FieldLabel>
-                      <Input
-                        id={`website-${registration.id}`}
-                        name="website"
-                        type="url"
-                        defaultValue={registration.website ?? ""}
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <FieldLabel
-                        htmlFor={`instagram-${registration.id}`}
-                        badge={labels.optional}
-                      >
-                        {labels.instagram}
-                      </FieldLabel>
-                      <Input
-                        id={`instagram-${registration.id}`}
-                        name="instagram"
-                        defaultValue={registration.instagram ?? ""}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-center">
-                    <Button
-                      type="submit"
-                      disabled={isPending}
-                      className="justify-center"
+                <div className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
+                  <div className="grid min-w-0 gap-2">
+                    <FieldLabel
+                      htmlFor={`website-${registration.id}`}
+                      badge={labels.optional}
                     >
-                      <Save className="h-4 w-4" />
-                      {isPending ? labels.saving : labels.save}
-                    </Button>
-                    <ActionMessage labels={labels} state={state} />
+                      {labels.website}
+                    </FieldLabel>
+                    <Input
+                      id={`website-${registration.id}`}
+                      name="website"
+                      type="url"
+                      defaultValue={registration.website ?? ""}
+                    />
                   </div>
-                </form>
-              </DialogContent>
+                  <div className="grid min-w-0 gap-2">
+                    <FieldLabel
+                      htmlFor={`instagram-${registration.id}`}
+                      badge={labels.optional}
+                    >
+                      {labels.instagram}
+                    </FieldLabel>
+                    <Input
+                      id={`instagram-${registration.id}`}
+                      name="instagram"
+                      defaultValue={registration.instagram ?? ""}
+                    />
+                  </div>
+                </div>
+              </ListingEditor>
             </Dialog>
             {publishedBusiness ? (
-              <Button asChild variant="outline" className="w-full justify-center">
-                <Link href={`/business/${publishedBusiness.slug}`}>
+              <Button asChild variant="outline" className="h-11 w-full justify-center rounded-full">
+                <Link href={`/business/${publishedBusiness.slug}`} loadingName={registration.business_name}>
                   <ExternalLink className="h-4 w-4" />
                   {labels.viewProfile}
                 </Link>
@@ -637,10 +632,10 @@ export function DashboardBusinessEditor({
             {needsKeywordCompletion ? (
               <button
                 type="button"
-                onClick={() => setIsProfileEditorOpen(true)}
-                className="flex w-full items-center gap-3 rounded-lg border bg-card p-3 text-left transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => toggleProfile(true)}
+                className="flex w-full items-center gap-3 rounded-2xl border border-foreground/10 bg-card p-3 text-left transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-foreground">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#ffd54d] text-[#211529]">
                   <SearchCheck className="size-4" aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -665,10 +660,11 @@ export function DashboardBusinessEditor({
             ) : null}
           </aside>
         </div>
-        <div className="border-t bg-background/55 p-5">
+        <div className="border-t border-foreground/10 bg-muted/25 p-4 sm:p-6">
           <RankingExplanation labels={labels} />
-          <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-5 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
             <ContentColumn
+              locale={locale}
               items={serviceItems}
               labels={labels}
               registrationId={registration.id}
@@ -676,6 +672,7 @@ export function DashboardBusinessEditor({
               type="service"
             />
             <ContentColumn
+              locale={locale}
               items={eventItems}
               labels={labels}
               registrationId={registration.id}
@@ -683,6 +680,7 @@ export function DashboardBusinessEditor({
               type="event"
             />
             <ContentColumn
+              locale={locale}
               items={productItems}
               labels={labels}
               registrationId={registration.id}
@@ -737,14 +735,14 @@ function BusinessPerformanceCard({
   ];
 
   return (
-    <section className="rounded-lg border bg-background/70 p-4">
-      <h3 className="text-base font-black">{labels.performanceTitle}</h3>
+    <section className="min-w-0 rounded-3xl bg-muted/40 p-4 sm:p-5">
+      <h3 className="text-xl font-extrabold tracking-tight">{labels.performanceTitle}</h3>
       <p className="mt-1 text-xs leading-5 text-muted-foreground">
         {labels.performanceDescription}
       </p>
-      <dl className="mt-3 grid gap-2 min-[360px]:grid-cols-2 md:grid-cols-4">
+      <dl className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
         {metrics.map(({ icon: Icon, label, value }) => (
-          <div className="flex min-w-0 flex-col gap-1.5 rounded-md bg-muted/50 p-3" key={label}>
+          <div className="flex min-w-0 flex-col gap-2 rounded-2xl bg-card p-3 shadow-sm" key={label}>
             <dt className="text-xs font-medium leading-4 text-muted-foreground [overflow-wrap:anywhere]">{label}</dt>
             <dd className="order-first flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <span className="min-w-0 text-2xl font-black leading-none tabular-nums [overflow-wrap:anywhere]">
@@ -756,26 +754,26 @@ function BusinessPerformanceCard({
         ))}
       </dl>
       {monthlySummary ? (
-        <div className="mt-4 grid gap-1.5 border-t pt-3 text-sm">
-          <h4 className="font-bold">{formatOwnerSummaryMonth(monthlySummary.month_start, locale)}</h4>
-          <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
-            <div className="flex items-baseline gap-2">
-              <dt className="text-muted-foreground">{labels.profileViews}</dt>
-              <dd className="font-bold tabular-nums">{formatter.format(monthlySummary.profile_views)}</dd>
+        <div className="mt-4 grid gap-3 rounded-2xl bg-[#211529] p-4 text-sm text-white">
+          <h4 className="font-bold capitalize">{formatOwnerSummaryMonth(monthlySummary.month_start, locale)}</h4>
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1">
+              <dt className="text-white/75">{labels.profileViews}</dt>
+              <dd className="text-2xl font-extrabold tabular-nums text-[#ffd54d]">{formatter.format(monthlySummary.profile_views)}</dd>
             </div>
-            <div className="flex items-baseline gap-2">
-              <dt className="text-muted-foreground">{labels.contactActions}</dt>
-              <dd className="font-bold tabular-nums">{formatter.format(monthlySummary.contact_clicks)}</dd>
+            <div className="flex flex-col gap-1">
+              <dt className="text-white/75">{labels.monthlyClicks}</dt>
+              <dd className="text-2xl font-extrabold tabular-nums text-[#ffd54d]">{formatter.format(monthlySummary.contact_clicks)}</dd>
             </div>
           </dl>
         </div>
       ) : null}
       {suggestion && eventSectionId ? (
-        <Button variant="outline" className="mt-3 h-auto whitespace-normal text-left" asChild>
+        <Button variant="outline" className="mt-4 h-auto whitespace-normal rounded-2xl px-4 py-3 text-left" asChild>
           <a href={`#${eventSectionId}`}>{suggestion}</a>
         </Button>
       ) : suggestion ? (
-        <Button type="button" variant="outline" className="mt-3 h-auto whitespace-normal text-left" onClick={onEdit}>
+        <Button type="button" variant="outline" className="mt-4 h-auto whitespace-normal rounded-2xl px-4 py-3 text-left" onClick={onEdit}>
           {suggestion}
         </Button>
       ) : null}
@@ -785,23 +783,23 @@ function BusinessPerformanceCard({
 
 function RankingExplanation({ labels }: { labels: Record<string, string> }) {
   return (
-    <section className="rounded-lg border bg-card p-4 shadow-sm">
-      <h3 className="text-lg font-black">{labels.rankingTitle}</h3>
+    <details className="min-w-0 rounded-3xl border border-foreground/10 bg-card p-4 shadow-none">
+      <summary className="cursor-pointer text-lg font-extrabold tracking-tight">{labels.rankingTitle}</summary>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
         {labels.rankingIntro}
       </p>
-      <div className="mt-4 grid gap-2 text-sm leading-6 text-muted-foreground md:grid-cols-3">
-        <p className="rounded-md border bg-background/70 p-3">
+      <div className="mt-4 grid gap-3 text-sm leading-6 text-muted-foreground md:grid-cols-3">
+        <p className="rounded-2xl bg-muted/50 p-4">
           {labels.rankingProfile}
         </p>
-        <p className="rounded-md border bg-background/70 p-3">
+        <p className="rounded-2xl bg-muted/50 p-4">
           {labels.rankingContent}
         </p>
-        <p className="rounded-md border bg-background/70 p-3">
+        <p className="rounded-2xl bg-muted/50 p-4">
           {labels.rankingEvents}
         </p>
       </div>
-    </section>
+    </details>
   );
 }
 
@@ -866,76 +864,57 @@ function getContentEmptyLabel(
 }
 
 function ContentColumn({
+  locale,
   items,
   labels,
   registrationId,
   title,
   type,
 }: {
+  locale: Locale;
   items: BusinessContentRow[];
   labels: Record<string, string>;
   registrationId: string;
   title: string;
   type: BusinessContentType;
 }) {
-  const router = useRouter();
-  const [state, formAction, isPending] = useActionState(
-    createBusinessContentItem,
-    initialState,
-  );
+  const [adding, setAdding] = useState(false);
   const addLabel = getContentAddLabel(type, labels);
 
-  useEffect(() => {
-    if (state.ok) {
-      router.refresh();
-    }
-  }, [router, state.ok]);
-
   return (
-    <section id={type === "event" ? `events-${registrationId}` : undefined} className="scroll-mt-24 rounded-lg border bg-card p-4 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-black">{title}</h3>
-          <p className="text-xs font-semibold text-muted-foreground">
-            {items.length}
-          </p>
-        </div>
-        <Dialog>
+    <section id={`${type}s-${registrationId}`} className="scroll-mt-24 min-w-0 rounded-3xl border border-foreground/10 bg-card p-4 shadow-none">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+          {title}
+          <span className="grid min-h-7 min-w-7 place-items-center rounded-full bg-muted px-2 text-sm">{items.length}</span>
+        </h3>
+        <Dialog open={adding} onOpenChange={setAdding}>
           <DialogTrigger asChild>
-            <Button size="sm" type="button" variant="outline">
+            <Button className="min-h-10 max-w-full whitespace-normal rounded-full" size="sm" type="button" variant="brand">
               <Plus className="h-4 w-4" />
               {addLabel}
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>{addLabel}</DialogTitle>
-            </DialogHeader>
-            <form action={formAction} className="grid gap-5">
-              <ContentFormFields
-                labels={labels}
-                registrationId={registrationId}
-                type={type}
-              />
-              <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-center">
-                <Button disabled={isPending} type="submit">
-                  <Save className="h-4 w-4" />
-                  {isPending ? labels.saving : labels.add}
-                </Button>
-                <ActionMessage labels={labels} state={state} />
-              </div>
-            </form>
-          </DialogContent>
+          <ListingEditor
+            title={addLabel}
+            locale={locale}
+            labels={labels}
+            action={createBusinessContentItem}
+            onClose={() => setAdding(false)}
+            submit={labels.add}
+          >
+            <ContentFormFields labels={labels} locale={locale} registrationId={registrationId} type={type} />
+          </ListingEditor>
         </Dialog>
       </div>
 
-      <div className="mt-4 grid gap-3">
+      <div className="mt-4 grid min-w-0 grid-cols-1 gap-3">
         {items.length > 0 ? (
           items.map((item) => (
-            <ContentItemCard item={item} key={item.id} labels={labels} />
+            <ContentItemCard item={item} key={item.id} labels={labels} locale={locale} />
           ))
         ) : (
-          <p className="rounded-lg border border-dashed bg-background/70 p-4 text-sm leading-6 text-muted-foreground">
+          <p className="rounded-2xl bg-muted/50 p-4 text-sm leading-6 text-muted-foreground">
             {getContentEmptyLabel(type, labels)}
           </p>
         )}
@@ -945,34 +924,23 @@ function ContentColumn({
 }
 
 function ContentItemCard({
+  locale,
   item,
   labels,
 }: {
   item: BusinessContentRow;
+  locale: Locale;
   labels: Record<string, string>;
 }) {
-  const router = useRouter();
-  const [updateState, updateAction, isUpdating] = useActionState(
-    updateBusinessContentItem,
-    initialState,
-  );
-  const [deleteState, deleteAction, isDeleting] = useActionState(
-    deleteBusinessContentItem,
-    initialState,
-  );
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const isEvent = item.content_type === "event";
   const isProduct = item.content_type === "product";
   const imageUrls = getContentImageUrls(item);
   const coverImageUrl = imageUrls[0];
 
-  useEffect(() => {
-    if (updateState.ok || deleteState.ok) {
-      router.refresh();
-    }
-  }, [deleteState.ok, router, updateState.ok]);
-
   return (
-    <article className="overflow-hidden rounded-lg border bg-background">
+    <article className="min-w-0 overflow-hidden rounded-2xl border border-foreground/10 bg-background [overflow-wrap:anywhere]">
       {coverImageUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -981,7 +949,7 @@ function ContentItemCard({
           src={coverImageUrl}
         />
       ) : null}
-      <div className="grid gap-3 p-4">
+      <div className="grid min-w-0 grid-cols-1 gap-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline" className="bg-card">
             {getContentTypeLabel(item.content_type, labels)}
@@ -1006,7 +974,7 @@ function ContentItemCard({
           ) : null}
         </div>
         <div>
-          <h4 className="text-base font-black">{item.title}</h4>
+          <h4 className="text-lg font-extrabold tracking-tight [overflow-wrap:anywhere]">{item.title}</h4>
           <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">
             {item.description}
           </p>
@@ -1016,7 +984,7 @@ function ContentItemCard({
             {isEvent && item.starts_at ? (
               <span className="flex items-center gap-2">
                 <CalendarDays className="h-4 w-4 text-primary" />
-                {formatContentDate(item.starts_at)}
+                {formatContentDate(item.starts_at, locale)}
               </span>
             ) : null}
             {isEvent && item.location ? (
@@ -1038,73 +1006,76 @@ function ContentItemCard({
             ) : null}
           </div>
         ) : null}
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Dialog>
+        <div className="flex flex-wrap gap-2 [&>button]:min-h-10 [&>button]:flex-1">
+          <Dialog open={editing} onOpenChange={setEditing}>
             <DialogTrigger asChild>
-              <Button className="justify-center" type="button" variant="outline">
+              <Button className="rounded-full" type="button" variant="outline">
                 <Edit3 className="h-4 w-4" />
                 {labels.edit}
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-              <DialogHeader>
-                <DialogTitle>
-                  {getContentEditLabel(item.content_type, labels)}
-                </DialogTitle>
-              </DialogHeader>
-              <form action={updateAction} className="grid gap-5">
-                <ContentFormFields
-                  item={item}
-                  labels={labels}
-                  registrationId={item.registration_id}
-                  type={item.content_type}
-                />
-                <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-center">
-                  <Button disabled={isUpdating} type="submit">
-                    <Save className="h-4 w-4" />
-                    {isUpdating ? labels.saving : labels.update}
-                  </Button>
-                  <ActionMessage labels={labels} state={updateState} />
-                </div>
-              </form>
-            </DialogContent>
-          </Dialog>
-          <form action={deleteAction}>
-            <input name="contentId" type="hidden" value={item.id} />
-            <input
-              name="registrationId"
-              type="hidden"
-              value={item.registration_id}
-            />
-            <Button
-              className="w-full justify-center"
-              disabled={isDeleting}
-              type="submit"
-              variant="outline"
+            <ListingEditor
+              title={getContentEditLabel(item.content_type, labels)}
+              locale={locale}
+              labels={labels}
+              action={updateBusinessContentItem}
+              onClose={() => setEditing(false)}
+              submit={labels.update}
             >
-              <Trash2 className="h-4 w-4" />
-              {isDeleting ? labels.deleting : labels.delete}
-            </Button>
-          </form>
+              <ContentFormFields
+                item={item}
+                labels={labels}
+                locale={locale}
+                registrationId={item.registration_id}
+                type={item.content_type}
+              />
+            </ListingEditor>
+          </Dialog>
+          <Dialog open={deleting} onOpenChange={setDeleting}>
+            <DialogTrigger asChild>
+              <Button variant="ghost" type="button" className="rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive">
+                <Trash2 />{labels.delete}
+              </Button>
+            </DialogTrigger>
+            <ListingEditor
+              title={labels.removeTitle}
+              labels={labels}
+              locale={locale}
+              action={deleteBusinessContentItem}
+              onClose={() => setDeleting(false)}
+              submit={labels.delete}
+              size="sm"
+              destructive
+            >
+              <input name="contentId" type="hidden" value={item.id} />
+              <input name="registrationId" type="hidden" value={item.registration_id} />
+              <div className="grid gap-2 [overflow-wrap:anywhere]">
+                <h3 className="text-xl font-extrabold tracking-tight">{item.title}</h3>
+                <p className="leading-6 text-muted-foreground">{labels.removeNote}</p>
+              </div>
+            </ListingEditor>
+          </Dialog>
         </div>
-        <ActionMessage labels={labels} state={deleteState} />
       </div>
     </article>
   );
 }
 
 function ContentFormFields({
+  locale,
   item,
   labels,
   registrationId,
   type,
 }: {
   item?: BusinessContentRow;
+  locale: Locale;
   labels: Record<string, string>;
   registrationId: string;
   type: BusinessContentType;
 }) {
   const idPrefix = `${type}-${item?.id ?? registrationId}`;
+  const [free, setFree] = useState(Boolean(item?.is_free));
   const isEvent = type === "event";
   const isProduct = type === "product";
   const hasLink = isEvent || isProduct;
@@ -1115,7 +1086,7 @@ function ContentFormFields({
       <input name="contentType" type="hidden" value={type} />
       {item ? <input name="contentId" type="hidden" value={item.id} /> : null}
 
-      <div className="grid gap-2">
+      <div className="grid min-w-0 gap-2">
         <FieldLabel htmlFor={`${idPrefix}-title`} badge={labels.required}>
           {isProduct ? labels.productTitle : labels.title}
         </FieldLabel>
@@ -1127,7 +1098,7 @@ function ContentFormFields({
         />
       </div>
 
-      <div className="grid gap-2">
+      <div className="grid min-w-0 gap-2">
         <FieldLabel
           htmlFor={`${idPrefix}-description`}
           badge={labels.required}
@@ -1143,38 +1114,39 @@ function ContentFormFields({
         />
       </div>
 
-      <div className="grid gap-2">
-        <FieldLabel htmlFor={`${idPrefix}-image`} badge={labels.optional}>
-          {labels.image}
-        </FieldLabel>
-        <Input
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          id={`${idPrefix}-image`}
-          multiple
-          name="imageFile"
-          type="file"
-        />
-        <p className="text-xs text-muted-foreground">{labels.imageHint}</p>
-      </div>
+      <ListingMediaField
+        label={labels.gallery}
+        locale={locale}
+        current={item ? getContentImageUrls(item) : []}
+        id={`${idPrefix}-image`}
+        hint={labels.imageHint}
+      />
 
+      {isEvent ? <h3 className="text-xl font-extrabold tracking-tight">{labels.eventSection}</h3> : null}
       {isEvent ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="grid gap-2">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
+          <div className="grid min-w-0 gap-2">
             <FieldLabel htmlFor={`${idPrefix}-startsAt`} badge={labels.required}>
               {labels.dateTime}
             </FieldLabel>
             <Input
               defaultValue={toDateTimeLocal(item?.starts_at)}
+              data-original={item?.starts_at ?? ""}
+              aria-describedby={`${idPrefix}-timezone`}
               id={`${idPrefix}-startsAt`}
               name="startsAt"
               required
               type="datetime-local"
+              className="min-w-0 max-w-full appearance-none"
             />
+            <p id={`${idPrefix}-timezone`} className="text-xs leading-5 text-muted-foreground">
+              {locale === "uk" ? "Ваш часовий пояс" : "Your time zone"} · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+            </p>
           </div>
-          <label className="flex items-center justify-between gap-3 rounded-lg border bg-muted/35 px-4 py-3">
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-2xl border-0 bg-muted/50 px-4 py-3 has-[:checked]:bg-[#f1ebf6] dark:has-[:checked]:bg-[#33243f]">
             <span className="text-sm font-bold">{labels.online}</span>
             <input
-              className="h-4 w-4 rounded border-input accent-primary"
+              className="size-5 shrink-0 rounded border-input accent-primary"
               defaultChecked={item?.is_online ?? false}
               name="isOnline"
               type="checkbox"
@@ -1183,8 +1155,9 @@ function ContentFormFields({
         </div>
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="grid gap-2">
+      <h3 className="text-xl font-extrabold tracking-tight">{labels.pricingSection}</h3>
+      <div className="grid min-w-0 grid-cols-1 items-end gap-4 sm:grid-cols-2">
+        <div className="grid min-w-0 gap-2">
           <FieldLabel htmlFor={`${idPrefix}-price`} badge={labels.optional}>
             {labels.price}
           </FieldLabel>
@@ -1195,14 +1168,16 @@ function ContentFormFields({
               defaultValue={item?.price ?? ""}
               id={`${idPrefix}-price`}
               name="price"
+              disabled={!isProduct && free}
+              placeholder={!isProduct && free ? labels.free : "CAD"}
             />
           </div>
         </div>
         {isProduct ? (
-          <label className="flex items-center justify-between gap-3 rounded-lg border bg-muted/35 px-4 py-3">
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-2xl border-0 bg-muted/50 px-4 py-3 has-[:checked]:bg-[#f1ebf6] dark:has-[:checked]:bg-[#33243f]">
             <span className="text-sm font-bold">{labels.available}</span>
             <input
-              className="h-4 w-4 rounded border-input accent-primary"
+              className="size-5 shrink-0 rounded border-input accent-primary"
               defaultChecked={item?.is_available ?? true}
               name="isAvailable"
               type="checkbox"
@@ -1210,11 +1185,12 @@ function ContentFormFields({
             />
           </label>
         ) : (
-          <label className="flex items-center justify-between gap-3 rounded-lg border bg-muted/35 px-4 py-3">
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-2xl border-0 bg-muted/50 px-4 py-3 has-[:checked]:bg-[#f1ebf6] dark:has-[:checked]:bg-[#33243f]">
             <span className="text-sm font-bold">{labels.free}</span>
             <input
-              className="h-4 w-4 rounded border-input accent-primary"
-              defaultChecked={item?.is_free ?? false}
+              className="size-5 shrink-0 rounded border-input accent-primary"
+              checked={free}
+              onChange={(event) => setFree(event.currentTarget.checked)}
               name="isFree"
               type="checkbox"
             />
@@ -1223,9 +1199,9 @@ function ContentFormFields({
       </div>
 
       {hasLink ? (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className={cn("grid min-w-0 grid-cols-1 gap-4", isEvent && "md:grid-cols-2")}>
           {isEvent ? (
-            <div className="grid gap-2">
+            <div className="grid min-w-0 gap-2">
               <FieldLabel htmlFor={`${idPrefix}-location`} badge={labels.optional}>
                 {labels.location}
               </FieldLabel>
@@ -1236,7 +1212,7 @@ function ContentFormFields({
               />
             </div>
           ) : null}
-          <div className="grid gap-2">
+          <div className="grid min-w-0 gap-2">
             <FieldLabel htmlFor={`${idPrefix}-linkUrl`} badge={labels.optional}>
               {labels.link}
             </FieldLabel>
@@ -1244,6 +1220,7 @@ function ContentFormFields({
               defaultValue={item?.link_url ?? ""}
               id={`${idPrefix}-linkUrl`}
               name="linkUrl"
+              placeholder="https://…"
               type="url"
             />
           </div>
@@ -1253,38 +1230,117 @@ function ContentFormFields({
   );
 }
 
-function ActionMessage({
+function ListingEditor({
+  title,
   labels,
-  state,
+  locale,
+  action,
+  onClose,
+  submit,
+  children,
+  size,
+  destructive = false,
 }: {
+  title: string;
   labels: Record<string, string>;
-  state: DashboardActionState;
+  locale: Locale;
+  action: (previous: DashboardActionState, data: FormData) => Promise<DashboardActionState>;
+  onClose: () => void;
+  submit: string;
+  children: ReactNode;
+  size?: "sm" | "lg";
+  destructive?: boolean;
 }) {
-  if (!state.message) {
-    return null;
+  const router = useRouter();
+  const formId = useId();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState("");
+  const fallbackError = destructive ? labels.removeError : labels.retry;
+
+  // React resets uncontrolled fields after a form action, even on validation errors.
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const startsAt = form.querySelector<HTMLInputElement>('input[name="startsAt"]');
+    if (startsAt?.value) {
+      // datetime-local has no offset. Preserve the original instant on an unchanged edit.
+      const original = startsAt.dataset.original;
+      const date = new Date(startsAt.value);
+      if (Number.isNaN(date.getTime()) || toDateTimeLocal(date.toISOString()) !== startsAt.value.slice(0, 16)) {
+        setError(locale === "uk"
+          ? "Цей час недоступний через переведення годинника. Виберіть інший час."
+          : "This time falls in a daylight saving gap. Choose another time.");
+        startsAt.focus();
+        return;
+      }
+      data.set("startsAt", original && toDateTimeLocal(original) === startsAt.value
+        ? original
+        : date.toISOString());
+    }
+    prepareListingPhotos(data);
+    setError("");
+    startTransition(async () => {
+      try {
+        const result = await action(initialState, data);
+        if (!result.ok) {
+          setError(result.message || fallbackError);
+          return;
+        }
+        onClose();
+        router.refresh();
+      } catch {
+        setError(fallbackError);
+      }
+    });
   }
 
   return (
-    <p
-      className={`rounded-lg border px-4 py-3 text-sm font-semibold ${
-        state.ok
-          ? "border-primary/25 bg-primary/10 text-primary"
-          : "border-destructive/25 bg-destructive/10 text-destructive"
-      }`}
+    <DashboardDialog
+      title={title}
+      size={size}
+      busy={pending}
+      footer={
+        <div className="grid min-w-0 gap-2">
+          {error ? <p role="alert" className="max-h-[16dvh] overflow-auto rounded-xl bg-destructive/10 p-3 text-sm font-bold text-destructive [overflow-wrap:anywhere]">{error}</p> : null}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <DialogClose asChild>
+              <Button className="min-h-11 rounded-full" type="button" variant="ghost" disabled={pending}>{labels.cancel}</Button>
+            </DialogClose>
+            <Button className="ml-auto min-h-11 max-w-full whitespace-normal rounded-full px-5" type="submit" form={formId}
+              disabled={pending} variant={destructive ? "destructive" : "brand"}>
+              {destructive ? <Trash2 /> : <Save />}
+              {pending ? (destructive ? labels.deleting : labels.saving) : submit}
+            </Button>
+          </div>
+        </div>
+      }
     >
-      {state.ok ? state.message || labels.saved : state.message}
-    </p>
+      <form
+        id={formId}
+        method="post"
+        onSubmit={save}
+        aria-busy={pending}
+        onChange={() => { if (error) setError(""); }}
+        className="grid min-w-0 grid-cols-1"
+      >
+        <fieldset className="grid min-w-0 grid-cols-1 gap-5 [overflow-wrap:anywhere]" disabled={pending}>
+          {children}
+        </fieldset>
+      </form>
+    </DashboardDialog>
   );
 }
 
-function formatContentDate(value: string) {
+function formatContentDate(value: string, locale: Locale) {
   const date = new Date(value);
 
   if (Number.isNaN(date.getTime())) {
     return value;
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale === "uk" ? "uk-UA" : "en-CA", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);

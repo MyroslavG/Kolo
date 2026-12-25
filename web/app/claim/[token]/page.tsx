@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { Link2Off, LockKeyhole, ShieldCheck } from "lucide-react";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { Link2Off, ShieldCheck } from "lucide-react";
 
 import { signInWithGoogle } from "@/app/auth/actions";
 import { ClaimBusinessInviteDialog } from "@/components/claim-business-invite-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { getRequestLocale } from "@/lib/locale";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -22,12 +21,11 @@ const text = {
   uk: {
     metadata: "Підтвердити бізнес",
     kicker: "Доступ власника",
-    title: "Підтвердіть доступ до бізнесу",
+    title: "Отримайте доступ до профілю",
     intro:
-      "Це приватне посилання створене адміністратором Kolo для передачі профілю власнику бізнесу.",
-    signInTitle: "Увійдіть через Google",
+      "Перевірте назву й місто. Після підтвердження ви зможете редагувати профіль у кабінеті власника.",
     signInText:
-      "Після входу ви побачите підтвердження і зможете прив'язати бізнес до свого акаунта.",
+      "Увійдіть з акаунтом Google, з якого хочете керувати бізнесом. Далі потрібно буде підтвердити доступ.",
     signIn: "Увійти через Google",
     setup: "Supabase ще не налаштовано.",
     invalidTitle: "Посилання недоступне",
@@ -38,12 +36,11 @@ const text = {
   en: {
     metadata: "Claim business",
     kicker: "Owner access",
-    title: "Confirm business access",
+    title: "Claim your profile",
     intro:
-      "This private link was created by a Kolo admin to transfer a profile to the business owner.",
-    signInTitle: "Sign in with Google",
+      "Check the business name and city. Once you confirm, you can edit this profile in your dashboard.",
     signInText:
-      "After sign-in, you will see the confirmation and can connect the business to your account.",
+      "Sign in with the Google account you’ll use to manage this business. You’ll confirm access in the next step.",
     signIn: "Sign in with Google",
     setup: "Supabase is not configured yet.",
     invalidTitle: "Link unavailable",
@@ -58,6 +55,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
   return {
     title: text[locale].metadata,
+    robots: { index: false, follow: false },
+    referrer: "no-referrer",
   };
 }
 
@@ -70,69 +69,43 @@ export default async function ClaimBusinessPage({ params }: ClaimPageProps) {
     ? await getClaimInvite(token)
     : { data: null, error: labels.setup };
 
+  const uk = locale === "uk";
+  const business = invite.data;
+
   return (
-    <section className="container grid min-h-[calc(100vh-4rem)] place-items-center py-10">
-      <Card className="w-full max-w-2xl border-white/70 bg-card/95 shadow-sm dark:border-white/10">
-        <CardContent className="grid gap-6 p-6 text-center md:p-8">
-          <div className="mx-auto grid h-14 w-14 place-items-center rounded-md bg-primary/10 text-primary">
-            {invite.data ? (
-              <ShieldCheck className="h-7 w-7" />
-            ) : (
-              <Link2Off className="h-7 w-7" />
-            )}
+    <section className="container grid min-h-[65vh] place-items-center py-8 sm:py-14">
+      <div className="w-full min-w-0 max-w-xl overflow-hidden rounded-[1.75rem] border border-foreground/10 bg-card shadow-sm">
+        <div className="bg-[#211529] p-6 text-white sm:p-8">
+          <div className="flex items-center gap-3 text-sm font-bold text-[#ffd54d]">
+            {business ? <ShieldCheck /> : <Link2Off />}{labels.kicker}
           </div>
-
-          <div>
-            <Badge variant="accent">{labels.kicker}</Badge>
-            <h1 className="mt-4 text-3xl font-black tracking-normal md:text-4xl">
-              {invite.data ? labels.title : labels.invalidTitle}
-            </h1>
-            <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-              {invite.data ? labels.intro : invite.error || labels.invalidText}
-            </p>
-          </div>
-
-          {invite.data ? (
-            <div className="rounded-lg border bg-muted/60 p-4 text-left">
-              <p className="text-lg font-black">{invite.data.business_name}</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {invite.data.city}
-              </p>
-              <p className="mt-3 text-xs font-bold uppercase text-muted-foreground">
-                {labels.expires}:{" "}
-                {new Date(invite.data.expires_at).toLocaleDateString()}
-              </p>
-            </div>
-          ) : null}
-
-          {invite.data && !user ? (
-            <div className="grid gap-4 rounded-lg border bg-background/70 p-5">
-              <LockKeyhole className="mx-auto h-8 w-8 text-primary" />
-              <div>
-                <h2 className="text-xl font-black">{labels.signInTitle}</h2>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                  {labels.signInText}
-                </p>
+          <h1 className="mt-5 text-3xl sm:text-4xl font-extrabold leading-tight tracking-[-0.04em]">{business ? labels.title : labels.invalidTitle}</h1>
+          <p className="mt-3 leading-6 text-white/80">{business ? labels.intro : isSupabaseConfigured() ? labels.invalidText : labels.setup}</p>
+        </div>
+        <div className="grid gap-5 p-5 sm:p-8">
+          {business ? (
+            <>
+              <div className="rounded-2xl bg-[#f1ebf6] p-4 [overflow-wrap:anywhere] text-[#211529] dark:bg-[#33243f] dark:text-white">
+                <h2 className="text-2xl font-extrabold tracking-tight [overflow-wrap:anywhere]">{business.business_name}</h2>
+                <p className="mt-1 text-sm font-semibold">{business.city}</p>
+                <p className="mt-3 text-sm">{labels.expires} {new Date(business.expires_at).toLocaleDateString(uk ? "uk-UA" : "en-CA", { dateStyle: "long" })}</p>
               </div>
-              <form action={signInWithGoogle}>
-                <input type="hidden" name="next" value={`/claim/${token}`} />
-                <Button type="submit" size="lg">
-                  {labels.signIn}
-                </Button>
-              </form>
-            </div>
-          ) : null}
-
-          {invite.data && user ? (
-            <ClaimBusinessInviteDialog
-              businessName={invite.data.business_name}
-              city={invite.data.city}
-              locale={locale}
-              token={token}
-            />
-          ) : null}
-        </CardContent>
-      </Card>
+              {user ? (
+                <ClaimBusinessInviteDialog businessName={business.business_name} city={business.city} locale={locale} token={token} email={user.email} />
+              ) : (
+                <form action={signInWithGoogle} className="grid gap-4">
+                  <p className="text-sm leading-6 text-muted-foreground">{labels.signInText}</p>
+                  <input type="hidden" name="next" value={`/claim/${encodeURIComponent(token)}`} />
+                  <Button variant="brand" className="min-h-12 w-full" type="submit">{labels.signIn}</Button>
+                </form>
+              )}
+            </>
+          ) : (
+            <p className="leading-6">{uk ? "Щоб отримати нове запрошення, надішліть підтримці назву бізнесу та місто." : "For a new invitation, send support your business name and city."}</p>
+          )}
+          <Link href="/support" className="w-fit text-sm font-bold underline underline-offset-4">{uk ? "Зв’язатися з підтримкою" : "Contact support"}</Link>
+        </div>
+      </div>
     </section>
   );
 }

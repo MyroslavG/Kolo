@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import { copy, type Locale } from "@/lib/i18n";
@@ -30,9 +30,11 @@ export function SearchLocationAutoFilter({
   radius,
 }: SearchLocationAutoFilterProps) {
   const router = useRouter();
+  const request = useRef<Promise<GeolocationPosition> | null>(null);
 
   useEffect(() => {
     if (!enabled) {
+      request.current = null;
       return;
     }
 
@@ -50,15 +52,27 @@ export function SearchLocationAutoFilter({
       return;
     }
 
-    if (window.sessionStorage.getItem(sessionKey) === "1") {
-      router.replace(fallbackPath);
-      return;
+    // Reuse the in-flight request across effect reruns. Session storage only
+    // suppresses prompts for later searches, not the result of this request.
+    if (!request.current) {
+      if (window.sessionStorage.getItem(sessionKey) === "1") {
+        router.replace(fallbackPath);
+        return;
+      }
+      window.sessionStorage.setItem(sessionKey, "1");
+      request.current = new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          maximumAge: 300000,
+          timeout: 8000,
+        });
+      });
     }
 
-    window.sessionStorage.setItem(sessionKey, "1");
-
-    navigator.geolocation.getCurrentPosition(
+    let active = true;
+    request.current.then(
       (position) => {
+        if (!active) return;
         const nearestCity = getNearestCityName(cities, {
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
@@ -80,15 +94,13 @@ export function SearchLocationAutoFilter({
         router.replace(`/search?${params.toString()}`);
       },
       () => {
-        window.sessionStorage.setItem(sessionKey, "1");
-        router.replace(fallbackPath);
-      },
-      {
-        enableHighAccuracy: false,
-        maximumAge: 300000,
-        timeout: 8000,
+        if (active) router.replace(fallbackPath);
       },
     );
+
+    return () => {
+      active = false;
+    };
   }, [
     categories,
     cities,

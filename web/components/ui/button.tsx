@@ -9,6 +9,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
+        brand:
+          "rounded-full bg-[#211529] text-white shadow-sm hover:bg-[#41284f] hover:text-white dark:bg-[#ffd54d] dark:text-[#211529] dark:hover:bg-[#ffe384] hover:-translate-y-0.5 hover:shadow-glow",
         default:
           "bg-primary text-primary-foreground shadow-sm hover:-translate-y-0.5 hover:bg-hover-blue hover:text-hover-blue-foreground hover:shadow-glow",
         destructive:

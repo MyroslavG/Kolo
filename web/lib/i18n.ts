@@ -81,10 +81,9 @@ export const copy = {
       localOnly: "Лише локальні",
     },
     home: {
-      heroAlt: "Канадська міська вулиця з ресторанами та локальними бізнесами",
-      badge: "Пошук українських бізнесів",
-      intro:
-        "Гарний спосіб знайти українські ресторани, консультантів, майстрів, репетиторів, продуктові магазини та сервіси в Канаді.",
+      question: "«Знаєш когось?»",
+      answer: "Kolo знає",
+      searchPrompt: "Знайти український бізнес",
       collageRestaurantAlt: "Затишний український ресторан",
       collageRestaurantLabel: "Ресторани",
       collageRestaurantTitle: "Смак дому зовсім поруч.",
@@ -92,18 +91,12 @@ export const copy = {
       collageBeautyLabel: "Краса",
       collageGroceryAlt: "Полиця локального продуктового магазину",
       collageGroceryLabel: "Продукти",
-      categoryKicker: "Пошук за потребою",
-      categoryTitle: "Почніть з того, що вам потрібно",
+      categoryTitle: "Категорії бізнесів",
       categoryText:
-        "Оберіть послугу, місто і швидко перейдіть від пошуку до бізнесу, з яким варто зв'язатися.",
+        "Відкрийте категорію та оберіть місто в пошуку.",
       featuredKicker: "Добірка",
       featuredTitle: "Кілька місць, з яких варто почати",
       featuredCta: "Переглянути бізнеси",
-      cityKicker: "Вибір міста",
-      cityTitle: "Почніть з міста, де ви живете",
-      cityText:
-        "Почніть із найближчого канадського hub-міста, а потім звузьте пошук за потрібною послугою.",
-      cityExplore: "Переглянути місто",
       cityAltSuffix: "вигляд міста",
       ownerAlt: "Люди обговорюють профіль локального бізнесу",
     },
@@ -159,9 +152,9 @@ export const copy = {
     },
     notFound: {
       kicker: "Не знайдено",
-      title: "Цей профіль поки недоступний.",
+      title: "Сторінку не знайдено",
       text:
-        "Спробуйте переглянути доступні канадські міста й категорії.",
+        "Перевірте посилання або знайдіть бізнес за назвою, містом чи категорією.",
       cta: "На головну",
     },
   },
@@ -235,10 +228,9 @@ export const copy = {
       localOnly: "Local only",
     },
     home: {
-      heroAlt: "Canadian city street with restaurants and local businesses",
-      badge: "Ukrainian-owned business discovery",
-      intro:
-        "A beautiful way to find Ukrainian-owned restaurants, advisors, trades, tutors, grocers, and services across Canada.",
+      question: "“Know anyone?”",
+      answer: "Kolo does",
+      searchPrompt: "Search Ukrainian businesses",
       collageRestaurantAlt: "A welcoming Ukrainian-owned restaurant",
       collageRestaurantLabel: "Restaurants",
       collageRestaurantTitle: "Familiar food, beautifully close.",
@@ -246,18 +238,12 @@ export const copy = {
       collageBeautyLabel: "Beauty",
       collageGroceryAlt: "A local grocery shelf",
       collageGroceryLabel: "Groceries",
-      categoryKicker: "Browse by need",
-      categoryTitle: "Start with what you need",
+      categoryTitle: "Business categories",
       categoryText:
-        "Choose a service, pick a city, and move quickly from curiosity to a business worth contacting.",
+        "Open a category and choose your city in search.",
       featuredKicker: "Featured",
       featuredTitle: "A few places to begin",
       featuredCta: "Explore businesses",
-      cityKicker: "City selector",
-      cityTitle: "Start with the city you live in",
-      cityText:
-        "Start with the nearest Canadian hub city, then narrow by the kind of help you need.",
-      cityExplore: "Explore city",
       cityAltSuffix: "city preview",
       ownerAlt: "People discussing a local business profile",
     },
@@ -314,9 +300,9 @@ export const copy = {
     },
     notFound: {
       kicker: "Not found",
-      title: "This listing is not available yet.",
+      title: "Page not found",
       text:
-        "Try browsing the available Canadian cities and categories.",
+        "Check the link or search for a business by name, city or category.",
       cta: "Go home",
     },
   },
@@ -544,6 +530,9 @@ export function localizeBusiness(business: Business, locale: Locale): Business {
   return {
     ...business,
     ...translation,
+    city: !business.neighborhood && cityUk[business.citySlug]
+      ? cityUk[business.citySlug].name
+      : business.city,
     category:
       translation?.category ??
       categoryUk[business.categorySlug]?.name ??

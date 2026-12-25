@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { useEffect, useState, useTransition } from "react";
 import { Bell, X } from "lucide-react";
 

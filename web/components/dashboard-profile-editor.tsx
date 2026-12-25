@@ -8,13 +8,10 @@ import {
   updateOwnerProfile,
   type DashboardActionState,
 } from "@/app/dashboard/actions";
+import { DashboardDialog } from "@/components/dashboard-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -33,14 +30,12 @@ type DashboardProfileEditorProps = {
 const text = {
   uk: {
     trigger: "Редагувати профіль",
-    title: "Профіль власника",
-    description:
-      "Ці дані використовуються в Kolo. Email Google акаунта показаний окремо і керується через Google.",
+    title: "Мій профіль",
+    description: "Оновіть ім’я, контактну адресу та фото для Kolo.",
     name: "Ім'я",
-    contactEmail: "Контактний email",
-    googleEmail: "Google акаунт",
-    googleHint:
-      "Цей email використовується для входу. Щоб змінити сам Google акаунт, потрібно перепідключити бізнес до іншого акаунта.",
+    contactEmail: "Контактна пошта",
+    googleEmail: "Обліковий запис Google",
+    googleHint: "Це ваша адреса для входу. Зміна контактної пошти на неї не впливає.",
     photo: "Фото профілю",
     photoHint: "PNG, JPG, WebP або GIF до 2 MB.",
     save: "Зберегти",
@@ -49,14 +44,12 @@ const text = {
   },
   en: {
     trigger: "Edit profile",
-    title: "Owner profile",
-    description:
-      "These details are used on Kolo. Your Google account email is shown separately and managed by Google.",
+    title: "My profile",
+    description: "Update your name, contact email and photo on Kolo.",
     name: "Name",
     contactEmail: "Contact email",
     googleEmail: "Google account",
-    googleHint:
-      "This email is used for sign-in. To change the Google account itself, transfer the business to another account.",
+    googleHint: "This is your sign-in address. Changing your contact email won’t change it.",
     photo: "Profile photo",
     photoHint: "PNG, JPG, WebP, or GIF up to 2 MB.",
     save: "Save",
@@ -94,21 +87,17 @@ export function DashboardProfileEditor({
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" className="gap-2">
+        <Button type="button" variant="ghost" className="h-11 shrink-0 rounded-full bg-[#ffd54d] px-5 text-[#211529] hover:bg-[#ffe384] hover:text-[#211529]">
           <UserRound className="h-4 w-4" />
           {labels.trigger}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-1rem)] overflow-y-auto p-4 sm:max-w-xl sm:p-6">
-        <DialogHeader>
-          <DialogTitle>{labels.title}</DialogTitle>
-          <DialogDescription>{labels.description}</DialogDescription>
-        </DialogHeader>
-        <form action={formAction} className="grid gap-5">
-          <div className="flex items-center gap-4 rounded-lg border bg-muted/50 p-4">
+      <DashboardDialog title={labels.title} size="sm" description={labels.description}>
+        <form action={formAction} className="grid min-w-0 grid-cols-1 gap-5">
+          <div className="flex items-center gap-4 rounded-2xl bg-muted/50 p-4">
             <span
               aria-label={safeAvatarUrl ? name : undefined}
-              className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-background bg-cover bg-center text-lg font-black text-primary ring-1 ring-border"
+              className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-full bg-background bg-cover bg-center text-lg font-black text-primary ring-1 ring-border"
               role={safeAvatarUrl ? "img" : undefined}
               style={
                 safeAvatarUrl
@@ -126,8 +115,8 @@ export function DashboardProfileEditor({
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="grid gap-2">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-2">
               <Label htmlFor="owner-full-name">{labels.name}</Label>
               <Input
                 id="owner-full-name"
@@ -136,7 +125,7 @@ export function DashboardProfileEditor({
                 required
               />
             </div>
-            <div className="grid gap-2">
+            <div className="grid min-w-0 gap-2">
               <Label htmlFor="owner-contact-email">
                 {labels.contactEmail}
               </Label>
@@ -149,7 +138,7 @@ export function DashboardProfileEditor({
             </div>
           </div>
 
-          <div className="grid gap-2">
+          <div className="grid min-w-0 gap-2">
             <Label htmlFor="owner-avatar-file">{labels.photo}</Label>
             <Input
               id="owner-avatar-file"
@@ -163,7 +152,7 @@ export function DashboardProfileEditor({
             </p>
           </div>
 
-          <div className="rounded-lg border bg-background p-4">
+          <div className="rounded-2xl bg-muted/50 p-4">
             <p className="flex items-center gap-2 text-sm font-bold">
               <Mail className="h-4 w-4 text-primary" />
               {labels.googleEmail}
@@ -188,12 +177,12 @@ export function DashboardProfileEditor({
             </p>
           ) : null}
 
-          <Button type="submit" disabled={isPending}>
+          <Button className="h-12 rounded-full" type="submit" variant="brand" disabled={isPending}>
             <Save className="h-4 w-4" />
             {isPending ? labels.saving : labels.save}
           </Button>
         </form>
-      </DialogContent>
+      </DashboardDialog>
     </Dialog>
   );
 }

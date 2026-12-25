@@ -1,32 +1,19 @@
-import Link from "next/link";
+import { SignInPanel } from "@/components/sign-in-panel";
+import { authReturnPath } from "@/lib/auth-return";
+import { getRequestLocale } from "@/lib/locale";
 
-import { Button } from "@/components/ui/button";
-
-type AuthErrorPageProps = {
-  searchParams: Promise<{
-    message?: string;
-  }>;
-};
-
-export default async function AuthErrorPage({ searchParams }: AuthErrorPageProps) {
-  const { message } = await searchParams;
-  const text =
-    message === "supabase-not-configured"
-      ? "Supabase is not configured yet. Add your Supabase URL and publishable key to .env.local, then restart the dev server."
-      : "We could not finish authentication. Check your Supabase Google provider and redirect URL settings.";
-
+export default async function AuthErrorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ message?: string; next?: string }>;
+}) {
+  const { message, next } = await searchParams;
+  const locale = await getRequestLocale();
   return (
-    <section className="container flex min-h-[60vh] items-center justify-center py-16">
-      <div className="max-w-xl rounded-lg border bg-card p-8 text-center shadow-sm">
-        <p className="text-sm font-semibold uppercase text-primary">Authentication</p>
-        <h1 className="mt-3 text-3xl font-black tracking-normal">
-          Sign-in needs attention
-        </h1>
-        <p className="mt-3 text-muted-foreground">{text}</p>
-        <Button asChild className="mt-6">
-          <Link href="/">Back home</Link>
-        </Button>
-      </div>
-    </section>
+    <SignInPanel
+      locale={locale}
+      next={authReturnPath(next, "/dashboard")}
+      error={message === "supabase-not-configured" ? "setup" : "failed"}
+    />
   );
 }
