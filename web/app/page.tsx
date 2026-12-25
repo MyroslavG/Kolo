@@ -3,16 +3,14 @@ import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { ArrowUpRight } from "lucide-react";
 
 import { BusinessContentCards } from "@/components/business-content-cards";
-import { BusinessSpotlight } from "@/components/business-spotlight";
+import { HomeSearch } from "@/components/home-search";
 import { HomeCategories } from "@/components/home-categories";
 import { OfficialKoloEventCard } from "@/components/official-kolo-event-card";
 import { RoboBroCampaignCard } from "@/components/robobro-campaign-card";
-import { SearchLauncher } from "@/components/search-launcher";
 
-import { categories, cities } from "@/lib/data";
-import { rankBusinesses } from "@/lib/business-ranking";
-import { getDirectoryBusinesses, getHomepagePhotos } from "@/lib/directory-data";
-import { copy, localizeCategories, localizeCities } from "@/lib/i18n";
+import { categories } from "@/lib/data";
+import { getDirectoryBusinesses } from "@/lib/directory-data";
+import { copy, localizeCategories } from "@/lib/i18n";
 import { getRequestLocale } from "@/lib/locale";
 import { isKoloSummerPartyVisible } from "@/lib/official-events";
 import { getCurrentUser } from "@/lib/supabase/auth";
@@ -30,47 +28,28 @@ export default async function HomePage() {
   const user = await getCurrentUser();
   const canViewContacts = Boolean(user);
   const contentLabels = getHomeContentLabels(locale);
-  const localizedCities = localizeCities(cities, locale).map((city) => ({
-    ...city,
-    summary: "",
-  }));
+  const home = copy[locale].home;
   const localizedCategories = localizeCategories(categories, locale);
-  const [directoryBusinesses, photos] = await Promise.all([
-    getDirectoryBusinesses(undefined, { contentItemsLimit: 12 }),
-    getHomepagePhotos(),
-  ]);
-  const photoByRegistration = new Map(
-    photos.map(({ registrationId, src }) => [registrationId, src]),
-  );
-  const slides = rankBusinesses(directoryBusinesses).flatMap((business) => {
-    if (!business.registrationId || !business.slug) return [];
-    const src = photoByRegistration.get(business.registrationId);
-    if (!src) return [];
-    const city = localizedCities.find((entry) => entry.slug === business.citySlug);
-    return [{
-      name: business.name,
-      slug: business.slug,
-      city: city?.name || business.city,
-      src,
-      category: business.categorySlug,
-    }];
-  });
+  const directoryBusinesses = await getDirectoryBusinesses(undefined, { contentItemsLimit: 12 });
   const featuredContentItems = getFeaturedContentItems(directoryBusinesses, 6);
   const hasOfficialEvent = isKoloSummerPartyVisible();
 
   return (
     <div className={onest.className}>
-      <section className="relative -mt-16 isolate flex min-h-[100svh] items-center overflow-hidden bg-[#211529] text-white">
-        <BusinessSpotlight slides={slides} locale={locale}>
-          <SearchLauncher
-            cities={localizedCities}
-            categories={localizedCategories}
-            locale={locale}
-            className="max-sm:gap-2 max-sm:pl-3"
-            placeholder={copy[locale].home.searchPrompt}
-            tone="hero"
-          />
-        </BusinessSpotlight>
+      <section className="relative -mt-16 isolate overflow-hidden bg-[#211529] text-white">
+        <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_50%_95%,#543262,transparent_70%)]" />
+        <div className="directory-hero container grid min-h-screen place-items-center pb-[calc(4rem+10dvh)] pt-24 text-center supports-[height:100dvh]:min-h-[100dvh]">
+          <div className="w-full min-w-0 max-w-4xl">
+            <h1 className="text-balance text-[clamp(2rem,min(12vw,11dvh),6.5rem)] font-extrabold leading-[1.03] tracking-[-0.05em]">
+              {home.directoryTitle}{" "}
+              <span className="block text-[#ffd54d]">{home.directoryLocation}</span>
+            </h1>
+            <p className="mx-auto mt-8 max-w-xl text-balance sm:mt-10 text-base font-medium leading-relaxed text-white/85 sm:text-xl">
+              {home.directorySubtitle}
+            </p>
+            <HomeSearch locale={locale} />
+          </div>
+        </div>
       </section>
 
       {user ? (
@@ -85,11 +64,7 @@ export default async function HomePage() {
         </section>
       ) : null}
 
-      <HomeCategories
-        categories={localizedCategories}
-        locale={locale}
-        photos={slides.map(({ category, src }) => ({ category, src }))}
-      />
+      <HomeCategories categories={localizedCategories} locale={locale} />
 
       {featuredContentItems.length > 0 ? (
         <section className="container pb-12 md:pb-16">

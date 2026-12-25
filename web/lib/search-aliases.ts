@@ -46,17 +46,21 @@ const queryAliasGroups = [
   ["брови", "брови", "brows", "eyebrows"],
   ["макіяж", "макияж", "makeup", "mua"],
   ["іпотека", "ипотека", "mortgage", "home loan", "pre approval"],
-  ["бухгалтер", "bookkeeper", "bookkeeping", "accountant", "accounting"],
+  ["taxes", "tax return", "податки", "бухгалтер", "bookkeeper", "bookkeeping", "accountant", "accounting"],
   ["переїзд", "переезд", "moving", "movers", "relocation"],
   ["торт", "торти", "cake", "cakes", "dessert", "десерт"],
   ["фото", "photographer", "photography", "фотограф"],
   ["ремонт телефону", "phone repair", "iphone repair", "айфон", "телефон"],
   ["сайт", "website", "web design", "розробка сайту", "вебсайт"],
   ["страхування", "insurance", "broker"],
-  ["юрист", "lawyer", "legal", "immigration"],
+  ["юрист", "юриста", "адвокат", "адвоката", "правнича допомога", "юридичні послуги", "lawyer", "lawyers", "legal services", "attorney", "law firm", "law office", "law"],
   ["репетитор", "tutor", "lessons", "teacher"],
   ["клінінг", "cleaning", "cleaner", "прибирання"],
   ["масаж", "massage", "wellness"],
+  ["сантехнік", "сантехніка", "сантехнічні роботи", "plumber", "plumbing", "sink repair", "faucet repair", "drain cleaning", "ремонт раковини", "ремонт змішувача"],
+  ["перукар", "перукарня", "стрижка", "haircut", "hairdresser", "hair salon", "barber"],
+  ["автосервіс", "ремонт авто", "автомеханік", "механік", "auto repair", "car repair", "mechanic"],
+  ["квіти", "квітів", "букет", "флорист", "квіткова крамниця", "flowers", "flower", "bouquet", "florist", "floral"],
 ];
 
 const querySuggestionGroups = [
@@ -203,6 +207,10 @@ export function getSearchIntentSuggestions(
     }));
 }
 
+function containsSearchPhrase(text: string, phrase: string) {
+  return (" " + text + " ").includes(" " + phrase + " ");
+}
+
 export function getSearchIntent(query: string | undefined): SearchIntent {
   const normalizedQuery = normalizeSearchText(query);
 
@@ -216,13 +224,19 @@ export function getSearchIntent(query: string | undefined): SearchIntent {
 
   const terms = new Set([normalizedQuery]);
 
+  // A problem can imply a trade. A trade should not retrieve every store selling its parts.
+  if (/(?:^| )(?:sink|faucet|drain|раковин[ауи]|змішувач|кран)(?: |$)/u.test(normalizedQuery)) {
+    terms.add("plumbing");
+    terms.add("plumber");
+    terms.add("сантехнік");
+  }
   for (const group of queryAliasGroups) {
     const normalizedGroup = group.map(normalizeSearchText).filter(Boolean);
     const isMatch = normalizedGroup.some(
       (alias) =>
         alias === normalizedQuery ||
-        alias.includes(normalizedQuery) ||
-        normalizedQuery.includes(alias),
+        (normalizedQuery.length >= 4 && alias.startsWith(normalizedQuery)) ||
+        containsSearchPhrase(normalizedQuery, alias),
     );
 
     if (isMatch) {
@@ -236,8 +250,7 @@ export function getSearchIntent(query: string | undefined): SearchIntent {
 
       return Array.from(terms).some(
         (term) =>
-          normalizedAliases.includes(term) ||
-          term.includes(normalizedAliases),
+          containsSearchPhrase(normalizedAliases, term),
       );
     })
     .map(([categorySlug]) => categorySlug);
@@ -290,7 +303,7 @@ export function normalizeSearchText(value: string | undefined | null) {
 function isRuleMatch(query: string, ruleTerm: string) {
   return (
     query === ruleTerm ||
-    (ruleTerm.length >= 3 && query.includes(ruleTerm)) ||
+    (ruleTerm.length >= 3 && containsSearchPhrase(query, ruleTerm)) ||
     (query.length >= 3 && ruleTerm.includes(query))
   );
 }

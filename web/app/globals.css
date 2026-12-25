@@ -108,40 +108,33 @@
   }
 }
 
-/* Keep wrapped questions below the sticky header and search above the caption. */
-@media (orientation: landscape) and (max-height: 44rem) {
-  .spotlight-hero {
-    top: auto;
-    padding-top: 5.5rem;
-    padding-bottom: calc(10.5rem + env(safe-area-inset-bottom));
+@media (max-height: 38rem) {
+  .directory-hero {
+    padding-block: 5rem;
   }
 
-  .spotlight-hero h1 {
-    font-size: clamp(2rem, min(8vw, 9.5svh), 4.25rem);
+  .directory-hero p {
+    margin-top: 1.25rem;
+    font-size: 1rem;
+    line-height: 1.4;
   }
 
-  .spotlight-hero h1 > span:first-child {
-    margin-top: 0;
-  }
-
-  .spotlight-search {
-    margin-top: 2rem;
+  .directory-search {
+    margin-top: 1.5rem;
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .spotlight-question {
-    animation: spotlight-enter 320ms ease-out;
+@media (max-height: 28rem) {
+  .directory-hero {
+    padding-block: 4.75rem 2rem;
   }
 
-  @keyframes spotlight-enter {
-    from {
-      opacity: 0;
-      transform: translateY(0.25em);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
+  .directory-hero h1 {
+    font-size: clamp(1.5rem, 8dvh, 2.25rem);
+  }
+
+  .directory-hero p,
+  .directory-search {
+    margin-top: 1rem;
   }
 }

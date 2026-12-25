@@ -1,5 +1,5 @@
 import { NavigationLink as Link } from "@/components/navigation-feedback";
-import { ArrowUpRight, ChevronRight, Scale } from "lucide-react";
+import { ArrowUpRight, BriefcaseBusiness, CalendarDays, ChevronRight, House, ShoppingBag, Sparkles, Utensils } from "lucide-react";
 
 import {
   Dialog,
@@ -16,31 +16,37 @@ const topics = [
   {
     uk: "Їжа та напої",
     en: "Food & drink",
+    icon: Utensils,
     slugs: ["grocery-stores", "restaurants"],
   },
   {
     uk: "Краса та здоров’я",
     en: "Beauty & health",
+    icon: Sparkles,
     slugs: ["beauty", "wellness-care"],
   },
   {
     uk: "Події та подорожі",
     en: "Events & travel",
+    icon: CalendarDays,
     slugs: ["events", "photographers", "travel-tours"],
   },
   {
     uk: "Дім та авто",
     en: "Home & auto",
+    icon: House,
     slugs: ["construction", "repair-services", "cleaning", "moving", "auto-repair", "realtors"],
   },
   {
     uk: "Покупки й декор",
     en: "Shopping & décor",
+    icon: ShoppingBag,
     slugs: ["flowers", "shops", "textile-decor"],
   },
   {
     uk: "Фахівці",
     en: "Professional services",
+    icon: BriefcaseBusiness,
     slugs: ["lawyers", "mortgage-brokers", "insurance-brokers", "bookkeepers", "it-services", "advertising-services", "tutors"],
   },
 ];
@@ -48,18 +54,17 @@ const topics = [
 type HomeCategoriesProps = {
   categories: Category[];
   locale: Locale;
-  photos: { category: string; src: string }[];
 };
 
-export function HomeCategories({ categories, locale, photos }: HomeCategoriesProps) {
+export function HomeCategories({ categories, locale }: HomeCategoriesProps) {
   const uk = locale === "uk";
   return (
     <section className="container py-10 md:py-16">
       <div className="mb-6 flex items-center justify-between gap-3">
         <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-          {uk ? "Що шукаєте?" : "What do you need?"}
+          {uk ? "Категорії" : "Categories"}
         </h2>
-        <Link className="inline-flex items-center gap-1 text-sm font-bold hover:underline" href="/search">
+        <Link className="inline-flex shrink-0 items-center gap-1 text-sm font-bold hover:underline" href="/search?locationReady=1">
           {uk ? "Усі бізнеси" : "All businesses"}
           <ArrowUpRight className="h-4 w-4" aria-hidden />
         </Link>
@@ -68,38 +73,25 @@ export function HomeCategories({ categories, locale, photos }: HomeCategoriesPro
         {topics.map((topic) => {
           const items = topic.slugs.flatMap((slug) => categories.filter((category) => category.slug === slug));
           if (!items.length) return null;
-          const cover = topic.slugs.map((slug) => photos.find(({ category }) => category === slug)?.src).find(Boolean);
+          const Icon = topic.icon;
 
           return (
             <Dialog key={topic.en}>
               <DialogTrigger asChild>
                 <button
                   type="button"
-                  className="group relative isolate flex aspect-[5/6] items-end justify-between overflow-hidden rounded-[1.4rem] bg-[#ffd54d] p-3.5 text-left text-[#211529] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 sm:aspect-[3/2] sm:p-5 lg:aspect-[8/5] lg:p-6"
+                  className="group relative flex min-h-36 flex-col items-start justify-between gap-5 rounded-[1.4rem] bg-[#f1ebf6] p-4 text-left text-[#211529] transition-colors hover:bg-[#ffe58c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 sm:p-5 lg:p-6 dark:bg-[#33243f] dark:text-white dark:hover:bg-[#493457]"
                 >
-                  {cover ? (
-                    <>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        alt=""
-                        className="absolute inset-0 -z-20 h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-500 group-hover:scale-105"
-                        loading="lazy"
-                        src={cover}
-                      />
-                      <span className="absolute inset-0 -z-10 bg-gradient-to-t from-[#140a1f]/95 via-[#211529]/35 to-transparent" />
-                    </>
-                  ) : (
-                    <Scale className="absolute right-2 top-3 -z-10 h-1/2 w-2/3 -rotate-12 opacity-25" strokeWidth={1.3} aria-hidden />
-                  )}
-                  <span className={cover ? "text-white" : "text-[#211529]"}>
-                    <span className="block text-lg font-extrabold leading-tight tracking-tight sm:text-2xl lg:text-[1.7rem]">
+                  <Icon className="size-7 sm:size-8" strokeWidth={1.7} aria-hidden />
+                  <span className="min-w-0 max-w-full">
+                    <span className="block text-lg font-extrabold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-xl lg:text-2xl">
                       {topic[locale]}
                     </span>
                     <span className="mt-2 hidden text-sm leading-snug opacity-90 lg:line-clamp-1">
                       {items.slice(0, 2).map((category) => category.name).join(" · ")}
                     </span>
                   </span>
-                  <ArrowUpRight className="absolute right-3 top-3 h-8 w-8 rounded-full bg-white/90 p-1.5 text-[#211529] transition group-hover:bg-[#ffd54d] sm:right-4 sm:top-4 sm:h-10 sm:w-10 sm:p-2.5" aria-hidden />
+                  <ArrowUpRight className="absolute right-4 top-4 size-5 opacity-70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 sm:right-5 sm:top-5 lg:right-6 lg:top-6" aria-hidden />
                 </button>
               </DialogTrigger>
               <DialogContent className="max-h-[88dvh] grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-[1.75rem] border-0 bg-card p-0 shadow-2xl [&>button:last-child]:grid [&>button:last-child]:size-10 [&>button:last-child]:place-items-center [&>button:last-child]:rounded-full [&>button:last-child]:bg-white/10 [&>button:last-child]:text-white [&>button:last-child]:opacity-100">
