@@ -108,6 +108,27 @@
   }
 }
 
+/* Keep wrapped questions below the sticky header and search above the caption. */
+@media (orientation: landscape) and (max-height: 44rem) {
+  .spotlight-hero {
+    top: auto;
+    padding-top: 5.5rem;
+    padding-bottom: calc(10.5rem + env(safe-area-inset-bottom));
+  }
+
+  .spotlight-hero h1 {
+    font-size: clamp(2rem, min(8vw, 9.5svh), 4.25rem);
+  }
+
+  .spotlight-hero h1 > span:first-child {
+    margin-top: 0;
+  }
+
+  .spotlight-search {
+    margin-top: 2rem;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .spotlight-question {
     animation: spotlight-enter 320ms ease-out;
