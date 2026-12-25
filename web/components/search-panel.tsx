@@ -214,11 +214,12 @@ export function SearchPanel({
             <Input
               aria-label={labels.search.label}
               name="q"
+              maxLength={500}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               className="h-11 min-w-0 border-0 bg-transparent p-0 text-base font-medium shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
               placeholder={
-                uk ? "Бізнес або послуга" : "Business or service"
+                uk ? "Що вам потрібно?" : "What do you need?"
               }
             />
             {query ? (

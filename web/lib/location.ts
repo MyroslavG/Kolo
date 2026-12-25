@@ -88,16 +88,19 @@ const knownLocations: KnownLocation[] = [
     coordinates: { latitude: 43.589, longitude: -79.6441 },
   },
   {
+    label: "Etobicoke",
+    names: ["etobicoke", "етобіко", "етобікоу", "етобікок", "етобікоку"],
+    coordinates: { latitude: 43.6205, longitude: -79.5132 },
+  },
+  {
     label: "North York",
     names: [
       "scarborough",
       "north york",
-      "etobicoke",
       "markham",
       "vaughan",
       "скарборо",
       "норт йорк",
-      "етобіко",
       "маркем",
     ],
     coordinates: { latitude: 43.7615, longitude: -79.4111 },
@@ -219,6 +222,63 @@ function getDirectCityNames(city: City) {
     `${city.name}, ${city.province}`,
     ...(cityNameAliases[city.slug] ?? []),
   ];
+}
+
+// Match whole city names at the edges of a directory query, never partial service names.
+const cityLocatives: Record<string, string> = {
+  ottawa: "оттаві",
+  montreal: "монреалі",
+  vancouver: "ванкувері",
+  edmonton: "едмонтоні",
+  winnipeg: "вінніпезі",
+  saskatoon: "саскатуні",
+  halifax: "галіфаксі",
+  "st-johns": "сент джонсі",
+  "quebec-city": "квебеку",
+};
+
+export type DirectoryLocation = { city: string } | { near: string; lat: string; lng: string };
+
+export function splitDirectoryQuery(cities: City[], input: string): {
+  query: string;
+  location?: DirectoryLocation;
+} {
+  const query = input.trim().replace(/\s+/g, " ").replace(/[?!.]+$/u, "").trim();
+  const words = query.split(" ");
+  const locations = new Map<string, DirectoryLocation>();
+  for (const place of knownLocations) {
+    const { latitude, longitude } = place.coordinates;
+    for (const name of place.names) {
+      locations.set(normalizeLocationInput(name), {
+        near: place.label,
+        lat: latitude.toFixed(6),
+        lng: longitude.toFixed(6),
+      });
+    }
+  }
+  // A directory city takes precedence over a nearby location of the same name.
+  for (const city of cities) {
+    for (const name of [...getDirectCityNames(city), cityLocatives[city.slug]]) {
+      if (name && name.length > 2) locations.set(normalizeLocationInput(name), { city: city.slug });
+    }
+  }
+
+  // Check longer names first (e.g. Québec City, St. John's NL).
+  for (let n = Math.min(4, words.length); n > 0; n--) {
+    const suffix = locations.get(normalizeLocationInput(words.slice(-n).join(" ")));
+    if (suffix) {
+      const term = words.slice(0, -n).join(" ")
+        .replace(/\s*[,;:–—-]$/, "")
+        .replace(/(?:^|\s)(?:in my city|in my area|у моєму місті|в моєму місті)$/iu, "")
+        .replace(/(?:^|\s)(?:in|near|у|в|біля)$/iu, "");
+      return { query: term.replace(/\s*[,;:–—-]$/, ""), location: suffix };
+    }
+    const prefix = locations.get(normalizeLocationInput(words.slice(0, n).join(" ")));
+    if (prefix) {
+      return { query: words.slice(n).join(" ").replace(/^[-–—,:] +/, ""), location: prefix };
+    }
+  }
+  return { query, location: undefined };
 }
 
 function matchesName(input: string, name: string) {
