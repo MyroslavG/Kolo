@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { usePickerPosition } from "./use-picker-position";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 
@@ -8,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { Category } from "@/lib/types";
 
 type CategoryComboboxProps = {
+  inline?: boolean;
   categories: Category[];
   value: string;
   onValueChange: (value: string) => void;
@@ -22,6 +24,7 @@ type CategoryComboboxProps = {
 type CategoryOption = Pick<Category, "slug" | "name" | "description">;
 
 export function CategoryCombobox({
+  inline = false,
   categories,
   value,
   onValueChange,
@@ -33,15 +36,11 @@ export function CategoryCombobox({
   triggerClassName,
 }: CategoryComboboxProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [hasMounted, setHasMounted] = useState(false);
   const [query, setQuery] = useState("");
-  const [dropdownPosition, setDropdownPosition] = useState({
-    left: 16,
-    top: 16,
-    width: 320,
-  });
   const options = useMemo<CategoryOption[]>(() => {
     const baseOptions = allLabel
       ? [{ slug: "all", name: allLabel, description: "" }]
@@ -66,29 +65,7 @@ export function CategoryCombobox({
     );
   }, [options, query]);
 
-  const updateDropdownPosition = useCallback(() => {
-    const rect = containerRef.current?.getBoundingClientRect();
-
-    if (!rect) {
-      return;
-    }
-
-    const viewportPadding = 16;
-    const width = Math.min(
-      Math.max(rect.width, 280),
-      window.innerWidth - viewportPadding * 2,
-    );
-    const left = Math.min(
-      Math.max(rect.left, viewportPadding),
-      window.innerWidth - width - viewportPadding,
-    );
-
-    setDropdownPosition({
-      left,
-      top: rect.bottom + 8,
-      width,
-    });
-  }, []);
+  usePickerPosition(containerRef, dropdownRef, hasMounted && isOpen);
 
   useEffect(() => {
     setHasMounted(true);
@@ -115,22 +92,8 @@ export function CategoryCombobox({
     };
   }, []);
 
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    updateDropdownPosition();
-    window.addEventListener("resize", updateDropdownPosition);
-    window.addEventListener("scroll", updateDropdownPosition, true);
-
-    return () => {
-      window.removeEventListener("resize", updateDropdownPosition);
-      window.removeEventListener("scroll", updateDropdownPosition, true);
-    };
-  }, [isOpen, updateDropdownPosition]);
-
   function selectCategory(slug: string) {
+    if (inline) triggerRef.current?.focus({ preventScroll: true });
     onValueChange(slug);
     setIsOpen(false);
     setQuery("");
@@ -139,34 +102,44 @@ export function CategoryCombobox({
   const dropdown = (
     <div
       ref={dropdownRef}
-      style={{
-        left: dropdownPosition.left,
-        top: dropdownPosition.top,
-        width: dropdownPosition.width,
-      }}
-      className="fixed z-[9999] overflow-hidden rounded-lg border bg-popover p-2 text-popover-foreground shadow-lift"
+      className={
+        inline
+          ? "fixed z-50 flex min-w-0 flex-col overflow-hidden rounded-2xl border border-foreground/10 bg-card p-1.5 text-card-foreground shadow-2xl"
+          : "fixed z-[9999] flex flex-col overflow-hidden rounded-lg border bg-popover p-2 text-popover-foreground shadow-lift"
+      }
     >
-      <div className="grid h-10 grid-cols-[1rem_minmax(0,1fr)] items-center gap-2 rounded-md border bg-background px-3">
+      <div className="grid h-10 shrink-0 grid-cols-[1rem_minmax(0,1fr)] items-center gap-2 rounded-md border bg-background px-3">
         <Search className="h-4 w-4 text-muted-foreground" />
         <input
           autoFocus
+          aria-label={searchPlaceholder}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
+              if (inline && filteredOptions.length) {
+                selectCategory(filteredOptions[0].slug);
+              }
             }
 
-            if (event.key === "Escape") {
+            if (!inline && event.key === "Escape") {
               setIsOpen(false);
             }
           }}
           placeholder={searchPlaceholder}
-          className="h-full min-w-0 bg-transparent text-sm font-semibold outline-none placeholder:text-muted-foreground/75"
+          className="h-full min-w-0 bg-transparent text-base font-medium outline-none placeholder:text-muted-foreground/75 sm:text-sm"
         />
       </div>
 
-      <div role="listbox" className="mt-2 max-h-72 overflow-y-auto">
+      <div
+        role="listbox"
+        className={
+          inline
+            ? "mt-1 min-h-0 overflow-y-auto overscroll-contain"
+            : "mt-2 min-h-0 max-h-72 overflow-y-auto"
+        }
+      >
         {filteredOptions.length > 0 ? (
           filteredOptions.map((option) => {
             const isSelected = option.slug === value;
@@ -178,17 +151,22 @@ export function CategoryCombobox({
                 role="option"
                 aria-selected={isSelected}
                 onClick={() => selectCategory(option.slug)}
-                className="flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm transition hover:bg-hover-blue hover:text-hover-blue-foreground"
+                className={cn(
+                  "flex w-full items-start rounded-lg py-2 text-left text-sm transition",
+                  inline
+                    ? "gap-2 px-2 hover:bg-muted aria-selected:bg-[#ffd54d]/20"
+                    : "gap-3 px-3 hover:bg-hover-blue hover:text-hover-blue-foreground",
+                )}
               >
                 <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
                   {isSelected ? <Check className="h-4 w-4" /> : null}
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate font-bold">
+                  <span className="block break-words font-semibold">
                     {option.name}
                   </span>
-                  {option.description ? (
-                    <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-muted-foreground">
+                  {!inline && option.description ? (
+                    <span className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted-foreground">
                       {option.description}
                     </span>
                   ) : null}
@@ -208,11 +186,31 @@ export function CategoryCombobox({
   return (
     <div
       ref={containerRef}
+      data-search-options={inline && isOpen ? "" : undefined}
+      onKeyDown={(event) => {
+        if (inline && isOpen && event.key === "Escape") {
+          event.preventDefault();
+          setIsOpen(false);
+          triggerRef.current?.focus();
+        }
+      }}
+      onBlur={(event) => {
+        if (
+          inline &&
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        ) {
+          setIsOpen(false);
+        }
+      }}
       className={cn("relative min-w-0", isOpen && "z-[160]", className)}
     >
       <button
         type="button"
-        aria-label={ariaLabel}
+        ref={triggerRef}
+        aria-label={
+          inline ? `${ariaLabel}: ${selectedOption?.name ?? ""}` : ariaLabel
+        }
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         className={cn(
@@ -220,10 +218,6 @@ export function CategoryCombobox({
           triggerClassName,
         )}
         onClick={() => {
-          if (!isOpen) {
-            updateDropdownPosition();
-          }
-
           setIsOpen((current) => !current);
           setQuery("");
         }}
@@ -237,7 +231,11 @@ export function CategoryCombobox({
         />
       </button>
 
-      {isOpen && hasMounted ? createPortal(dropdown, document.body) : null}
+      {isOpen && hasMounted
+        ? inline
+          ? dropdown
+          : createPortal(dropdown, document.body)
+        : null}
     </div>
   );
 }

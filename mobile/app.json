@@ -20,8 +20,8 @@
     "android": {
       "package": "app.kolo.mobile",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/kolo-logo.png",
-        "backgroundColor": "#291C0E"
+        "foregroundImage": "./assets/kolo-foreground.png",
+        "backgroundColor": "#211529"
       },
       "intentFilters": [
         {
@@ -42,7 +42,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/kolo-logo.png",
+      "favicon": "./assets/favicon.png",
       "bundler": "metro"
     },
     "plugins": [
@@ -51,7 +51,7 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/kolo-logo.png",
+          "image": "./assets/kolo-splash.png",
           "resizeMode": "contain",
           "backgroundColor": "#E1D4C2",
           "imageWidth": 200

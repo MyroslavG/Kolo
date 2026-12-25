@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState } from "react";
 import { ShieldCheck } from "lucide-react";
 
@@ -8,6 +7,7 @@ import { claimBusinessInvite } from "@/app/claim/actions";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -19,6 +19,7 @@ import type { Locale } from "@/lib/i18n";
 
 type ClaimBusinessInviteDialogProps = {
   businessName: string;
+  email?: string;
   city: string;
   locale: Locale;
   token: string;
@@ -61,6 +62,7 @@ const text = {
 
 export function ClaimBusinessInviteDialog({
   businessName,
+  email,
   city,
   locale,
   token,
@@ -72,20 +74,20 @@ export function ClaimBusinessInviteDialog({
   );
 
   return (
-    <Dialog defaultOpen>
+    <Dialog>
       <DialogTrigger asChild>
-        <Button size="lg">
+        <Button variant="brand" className="min-h-12 w-full">
           <ShieldCheck className="h-4 w-4" />
           {labels.open}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[88dvh] min-w-0 overflow-y-auto rounded-[1.7rem] p-5 [overflow-wrap:anywhere] sm:p-7">
         <DialogHeader>
-          <DialogTitle>{labels.title}</DialogTitle>
+          <DialogTitle className="pr-6 text-2xl font-extrabold tracking-tight">{labels.title}</DialogTitle>
           <DialogDescription>{labels.description}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3 rounded-lg border bg-muted/60 p-4 text-sm">
+        <div className="grid gap-3 rounded-2xl bg-[#f1ebf6] p-4 text-sm text-[#211529] dark:bg-[#33243f] dark:text-white">
           <div>
             <p className="font-bold">{labels.business}</p>
             <p className="mt-1 text-muted-foreground">{businessName}</p>
@@ -96,18 +98,19 @@ export function ClaimBusinessInviteDialog({
           </div>
         </div>
 
+        {email ? <p className="text-sm">{locale === "uk" ? "Акаунт власника" : "Owner account"} <strong>{email}</strong></p> : null}
         <form action={formAction} className="grid gap-4">
           <input type="hidden" name="token" value={token} />
           {state.message ? (
-            <p className="rounded-lg border border-destructive/25 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive">
+            <p role="alert" className="rounded-lg border border-destructive/25 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive">
               {state.message}
             </p>
           ) : null}
           <DialogFooter>
-            <Button asChild type="button" variant="outline">
-              <Link href="/">{labels.cancel}</Link>
-            </Button>
-            <Button type="submit" disabled={isPending}>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" className="min-h-11 rounded-full" disabled={isPending}>{labels.cancel}</Button>
+            </DialogClose>
+            <Button type="submit" variant="brand" className="min-h-11" disabled={isPending}>
               <ShieldCheck className="h-4 w-4" />
               {isPending ? labels.confirming : labels.confirm}
             </Button>

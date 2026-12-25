@@ -1,8 +1,16 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Search, SlidersHorizontal, Tags } from "lucide-react";
-import { useRouter } from "next/navigation";
+import {
+  ArrowRight,
+  ChevronDown,
+  Loader2,
+  Search,
+  SlidersHorizontal,
+  Tags,
+  X,
+} from "lucide-react";
+import { useNavigate } from "@/components/navigation-feedback";
 
 import { CategoryCombobox } from "@/components/category-combobox";
 import { LocationField } from "@/components/location-field";
@@ -11,14 +19,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { geocodeSearchLocation } from "@/lib/client-geocoding";
 import { copy, type Locale } from "@/lib/i18n";
-import type { Coordinates } from "@/lib/location";
+import { resolveCityFromLocationInput, type Coordinates } from "@/lib/location";
 import { getSearchIntentSuggestions } from "@/lib/search-aliases";
 
 type SearchPanelProps = {
   cities: City[];
   categories: Category[];
-  variant?: "hero" | "compact";
-  defaultFiltersOpen?: boolean;
   defaultCity?: string;
   defaultCategory?: string;
   defaultLocalOnly?: boolean;
@@ -26,32 +32,13 @@ type SearchPanelProps = {
   defaultLocation?: string;
   defaultCoordinates?: Coordinates;
   locale: Locale;
+  keepCityRoute?: boolean;
   onSubmitted?: () => void;
 };
-
-const fieldShellClass =
-  "group grid h-16 min-w-0 grid-cols-[1.125rem_minmax(0,1fr)] grid-rows-[auto_auto] items-center gap-x-3 rounded-md border border-border/70 bg-background/90 px-4 py-3 shadow-sm transition hover:border-hover-blue-border hover:bg-hover-blue/35 focus-within:border-primary/55 focus-within:bg-background focus-within:ring-4 focus-within:ring-primary/10";
-
-const fieldLabelClass =
-  "col-start-2 row-start-1 truncate text-[10px] font-black uppercase leading-none tracking-[0.16em] text-muted-foreground transition group-focus-within:text-primary";
-
-const fieldIconClass =
-  "pointer-events-none col-start-1 row-span-2 row-start-1 h-4 w-4 self-center text-primary/70 transition group-focus-within:text-primary";
-
-const fieldControlClass =
-  "col-start-2 row-start-2 h-6 min-w-0 border-0 bg-transparent p-0 text-sm font-bold leading-6 shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/75";
-
-const selectTriggerClass =
-  "h-6 border-0 bg-transparent p-0 leading-6 shadow-none";
-
-const submitButtonClass =
-  "h-16 w-full self-stretch rounded-md px-5 shadow-glow hover:bg-hover-blue hover:text-hover-blue-foreground";
 
 export function SearchPanel({
   cities,
   categories,
-  variant = "hero",
-  defaultFiltersOpen = false,
   defaultCity,
   defaultCategory,
   defaultLocalOnly = false,
@@ -59,14 +46,15 @@ export function SearchPanel({
   defaultLocation,
   defaultCoordinates,
   locale,
+  keepCityRoute = false,
   onSubmitted,
 }: SearchPanelProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const labels = copy[locale];
   const filtersLabel = locale === "uk" ? "Фільтри" : "Filters";
   const initialCitySlug = defaultCity ?? "";
   const initialCityName = defaultCity
-    ? cities.find((city) => city.slug === initialCitySlug)?.name ?? ""
+    ? (cities.find((city) => city.slug === initialCitySlug)?.name ?? "")
     : "";
   const [query, setQuery] = useState(defaultQuery);
   const [location, setLocation] = useState(defaultLocation ?? initialCityName);
@@ -74,15 +62,23 @@ export function SearchPanel({
     Coordinates | undefined
   >(defaultCoordinates);
   const [citySlug, setCitySlug] = useState(initialCitySlug);
-  const [categorySlug, setCategorySlug] = useState(
-    defaultCategory ?? "all",
-  );
+  const [categorySlug, setCategorySlug] = useState(defaultCategory ?? "all");
   const [localOnly, setLocalOnly] = useState(defaultLocalOnly);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [areFiltersOpen, setAreFiltersOpen] = useState(
-    variant !== "compact" || defaultFiltersOpen,
+  const [areFiltersOpen, setAreFiltersOpen] = useState(true);
+  const hasFilters = Boolean(
+    location.trim() || categorySlug !== "all" || localOnly,
   );
-  const isCompact = variant === "compact";
+  const uk = locale === "uk";
+
+  function clearFilters() {
+    setLocation("");
+    setLocationCoordinates(undefined);
+    setCitySlug("");
+    setCategorySlug("all");
+    setLocalOnly(false);
+  }
+
   const searchSuggestions = useMemo(
     () => getSearchIntentSuggestions(query, locale),
     [locale, query],
@@ -93,6 +89,7 @@ export function SearchPanel({
   ) {
     setQuery(suggestion.query);
     setCategorySlug(suggestion.categorySlug);
+    setAreFiltersOpen(true);
   }
 
   const searchSuggestionsView = searchSuggestions.length ? (
@@ -100,12 +97,12 @@ export function SearchPanel({
       aria-label={locale === "uk" ? "Підказки пошуку" : "Search suggestions"}
       className="flex min-w-0 flex-wrap items-center gap-1.5 px-1"
     >
-      <span className="text-[10px] font-black uppercase tracking-[0.12em] text-muted-foreground">
+      <span className="text-xs font-semibold text-muted-foreground">
         {locale === "uk" ? "Підказки" : "Suggestions"}
       </span>
       {searchSuggestions.map((suggestion) => (
         <Button
-          className="h-7 max-w-full rounded-full border-border/70 bg-card px-2.5 text-xs font-bold text-foreground shadow-none hover:bg-hover-blue"
+          className="h-8 max-w-full rounded-full border-transparent bg-muted px-3 text-xs font-semibold text-foreground shadow-none hover:bg-[#ffe794] hover:text-[#211529]"
           key={`${suggestion.categorySlug}-${suggestion.query}`}
           onClick={() => applySearchSuggestion(suggestion)}
           type="button"
@@ -130,13 +127,9 @@ export function SearchPanel({
   }, [defaultLocalOnly]);
 
   useEffect(() => {
-    setAreFiltersOpen(variant !== "compact" || defaultFiltersOpen);
-  }, [variant, defaultFiltersOpen]);
-
-  useEffect(() => {
     const nextCitySlug = defaultCity ?? "";
     const nextCityName = defaultCity
-      ? cities.find((city) => city.slug === nextCitySlug)?.name ?? ""
+      ? (cities.find((city) => city.slug === nextCitySlug)?.name ?? "")
       : "";
 
     setCitySlug(nextCitySlug);
@@ -153,6 +146,22 @@ export function SearchPanel({
     try {
       if (query.trim()) {
         params.set("q", query.trim());
+      }
+
+      const selectedCity = keepCityRoute && !locationCoordinates
+        ? resolveCityFromLocationInput(cities, location)
+        : undefined;
+
+      if (localOnly) params.set("localOnly", "1");
+      if (selectedCity?.kind === "city" && categorySlug !== "all") {
+        const path = `/${selectedCity.city.slug}/${categorySlug}`;
+        navigate(
+          params.size ? `${path}?${params}` : path,
+          categories.find((entry) => entry.slug === categorySlug)?.name,
+          { destination: "search" },
+        );
+        onSubmitted?.();
+        return;
       }
 
       const searchLocation = locationCoordinates
@@ -176,141 +185,157 @@ export function SearchPanel({
         params.set("category", categorySlug);
       }
 
-      if (localOnly) {
-        params.set("localOnly", "1");
+      if (keepCityRoute && !location.trim() && !citySlug && !searchLocation) {
+        params.set("locationReady", "1");
       }
 
-      router.push(`/search${params.size ? `?${params}` : ""}`);
+      navigate(
+        `/search${params.size ? `?${params}` : ""}`,
+        query.trim() || categories.find((entry) => entry.slug === categorySlug)?.name,
+      );
       onSubmitted?.();
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  const advancedFilters = (
-    <>
-      <LocationField
-        cities={cities}
-        value={location}
-        onValueChange={setLocation}
-        onCitySlugChange={setCitySlug}
-        labels={{
-          label: labels.search.location,
-          placeholder: labels.search.locationPlaceholder,
-          useCurrent: labels.search.useCurrentLocation,
-          locating: labels.search.locating,
-          unavailable: labels.search.locationUnavailable,
-          denied: labels.search.locationDenied,
-          currentLocation: labels.search.currentLocation,
-          closestCity: labels.search.closestCity,
-          citySuggestion: labels.search.citySuggestion,
-          nearbySuggestion: labels.search.nearbySuggestion,
-        }}
-        onCoordinatesChange={setLocationCoordinates}
-        autoDetect={!defaultCity && !defaultLocation}
-      />
-      <div className={`${fieldShellClass} relative z-20 focus-within:z-[140]`}>
-        <span className={fieldLabelClass}>{labels.common.category}</span>
-        <Tags className={fieldIconClass} />
-        <CategoryCombobox
-          categories={categories}
-          value={categorySlug}
-          onValueChange={setCategorySlug}
-          allLabel={labels.search.allCategories}
-          ariaLabel={labels.search.selectCategory}
-          searchPlaceholder={labels.search.categorySearchPlaceholder}
-          emptyLabel={labels.search.categoryNoResults}
-          className="col-start-2 row-start-2"
-          triggerClassName={selectTriggerClass}
-        />
-      </div>
-      <label className="group flex h-16 min-w-0 cursor-pointer items-center gap-3 rounded-md border border-border/70 bg-background/90 px-4 py-3 text-sm font-black shadow-sm transition hover:border-hover-blue-border hover:bg-hover-blue/35">
-        <input
-          checked={localOnly}
-          className="h-4 w-4 accent-primary"
-          onChange={(event) => setLocalOnly(event.target.checked)}
-          type="checkbox"
-        />
-        <span className="leading-tight">{labels.search.localOnly}</span>
-      </label>
-    </>
-  );
-
-  if (isCompact) {
-    return (
-      <form onSubmit={handleSubmit} className="grid w-full max-w-full gap-2">
-        <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_4rem_auto] md:grid-cols-[minmax(0,1fr)_auto_auto]">
-          <div className="min-w-0 space-y-1.5">
-            <label className={fieldShellClass}>
-              <span className={fieldLabelClass}>{labels.search.label}</span>
-              <Search className={fieldIconClass} />
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className={fieldControlClass}
-                placeholder={labels.search.placeholder}
-              />
-            </label>
-            {searchSuggestionsView}
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            className="h-16 rounded-md px-4"
-            aria-expanded={areFiltersOpen}
-            onClick={() => setAreFiltersOpen((isOpen) => !isOpen)}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            <span className="hidden md:inline">{filtersLabel}</span>
-          </Button>
-          <Button
-            type="submit"
-            size="lg"
-            className="h-16 rounded-md px-5 shadow-glow hover:bg-hover-blue hover:text-hover-blue-foreground"
-            disabled={isSubmitting}
-          >
-            <Search className="h-4 w-4" />
-            {labels.search.submit}
-          </Button>
-        </div>
-        {areFiltersOpen ? (
-          <div className="grid min-w-0 items-stretch gap-2 rounded-lg border bg-card/95 p-2 shadow-sm backdrop-blur md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(240px,1.1fr)_minmax(220px,0.9fr)_minmax(150px,0.62fr)]">
-            {advancedFilters}
-          </div>
-        ) : null}
-      </form>
-    );
-  }
-
   return (
     <form
       onSubmit={handleSubmit}
-      className="premium-panel grid w-full max-w-full min-w-0 items-stretch gap-2 overflow-visible rounded-lg p-2 text-foreground sm:grid-cols-2"
+      className="flex min-h-0 flex-col text-card-foreground"
     >
-      <div className="min-w-0 space-y-1.5">
-        <label className={fieldShellClass}>
-          <span className={fieldLabelClass}>{labels.search.label}</span>
-          <Search className={fieldIconClass} />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className={fieldControlClass}
-            placeholder={labels.search.placeholder}
-          />
-        </label>
-        {searchSuggestionsView}
+      <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-4 pb-2 sm:p-5 sm:pb-2">
+        <div className="min-w-0 space-y-2">
+          <div className="flex h-12 items-center gap-3 rounded-full border border-foreground/15 bg-background pl-4 pr-2 shadow-sm transition focus-within:border-[#705282] focus-within:ring-2 focus-within:ring-[#705282]/20 sm:h-[3.25rem] sm:pl-5 dark:focus-within:border-[#ffd54d]">
+            <Search
+              aria-hidden
+              className="h-5 w-5 shrink-0 text-[#563963] dark:text-[#ffd54d]"
+            />
+            <Input
+              aria-label={labels.search.label}
+              name="q"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="h-11 min-w-0 border-0 bg-transparent p-0 text-base font-medium shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
+              placeholder={
+                uk ? "Бізнес або послуга" : "Business or service"
+              }
+            />
+            {query ? (
+              <button
+                aria-label={uk ? "Очистити пошук" : "Clear search"}
+                type="button"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted hover:bg-foreground/10"
+                onClick={() => setQuery("")}
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            ) : null}
+          </div>
+          {searchSuggestionsView}
+        </div>
+        <div>
+          <div className="flex min-h-9 items-center justify-between">
+            <button
+              type="button"
+              className="flex h-10 items-center gap-2 rounded-full text-sm font-bold"
+              aria-expanded={areFiltersOpen}
+              onClick={() => setAreFiltersOpen((open) => !open)}
+            >
+              <SlidersHorizontal aria-hidden className="h-4 w-4" />
+              {filtersLabel}
+              <ChevronDown
+                aria-hidden
+                className={areFiltersOpen ? "h-4 w-4 rotate-180" : "h-4 w-4"}
+              />
+            </button>
+            {hasFilters ? (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="h-10 text-sm font-semibold text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                {uk ? "Скинути фільтри" : "Reset filters"}
+              </button>
+            ) : null}
+          </div>
+          {areFiltersOpen ? (
+            <div className="mt-1 grid min-w-0 items-start gap-2 sm:grid-cols-2">
+              <LocationField
+                inline
+                cities={cities}
+                value={location}
+                onValueChange={setLocation}
+                onCitySlugChange={setCitySlug}
+                labels={{
+                  label: uk ? "Де шукати" : "Where",
+                  placeholder: uk
+                    ? "Місто, район, індекс"
+                    : "City, area, postal code",
+                  useCurrent: labels.search.useCurrentLocation,
+                  locating: labels.search.locating,
+                  unavailable: labels.search.locationUnavailable,
+                  denied: labels.search.locationDenied,
+                  currentLocation: labels.search.currentLocation,
+                  closestCity: labels.search.closestCity,
+                  citySuggestion: labels.search.citySuggestion,
+                  nearbySuggestion: labels.search.nearbySuggestion,
+                }}
+                onCoordinatesChange={setLocationCoordinates}
+                autoDetect={!defaultCity && !defaultLocation}
+              />
+              <div data-search-field className="grid min-w-0 grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-x-3 rounded-2xl border border-foreground/10 bg-muted/50 px-3 py-2 focus-within:border-[#705282] dark:focus-within:border-[#ffd54d]">
+                <Tags
+                  aria-hidden
+                  className="row-span-2 mt-3 h-5 w-5 self-start text-[#563963] dark:text-[#ffd54d]"
+                />
+                <span className="self-start text-xs font-semibold text-muted-foreground">
+                  {labels.common.category}
+                </span>
+                <CategoryCombobox
+                  inline
+                  categories={categories}
+                  value={categorySlug}
+                  onValueChange={setCategorySlug}
+                  allLabel={labels.search.allCategories}
+                  ariaLabel={labels.search.selectCategory}
+                  searchPlaceholder={labels.search.categorySearchPlaceholder}
+                  emptyLabel={labels.search.categoryNoResults}
+                  className="col-start-2 row-start-2 min-w-0"
+                  triggerClassName="h-7 text-base font-semibold tracking-tight"
+                />
+              </div>
+              <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-1 text-sm font-semibold sm:col-span-2">
+                {labels.search.localOnly}
+                <input
+                  className="h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-foreground/25 p-1 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:bg-[#563963] checked:before:translate-x-5 focus-visible:outline-2 focus-visible:outline-offset-2 dark:checked:bg-[#ffd54d] dark:checked:before:bg-[#211529]"
+                  type="checkbox"
+                  role="switch"
+                  checked={localOnly}
+                  onChange={(event) => setLocalOnly(event.target.checked)}
+                />
+              </label>
+            </div>
+          ) : null}
+        </div>
       </div>
-      {advancedFilters}
-      <Button
-        type="submit"
-        size="lg"
-        className={submitButtonClass}
-        disabled={isSubmitting}
-      >
-        <Search className="h-4 w-4" />
-        {labels.search.submit}
-      </Button>
+      <div className="px-4 pb-4 sm:px-5 sm:pb-5">
+        <Button
+          className="h-12 w-full rounded-full bg-gradient-to-b from-[#ffe384] to-[#ffd54d] py-3 text-base font-extrabold text-[#211529] shadow-[inset_0_1px_2px_#ffffffaa,0_3px_7px_#21152916] hover:translate-y-0 hover:text-[#211529] hover:brightness-105"
+          variant="ghost"
+          type="submit"
+          disabled={isSubmitting}
+        >
+          {isSubmitting
+            ? (locale === "uk" ? "Шукаємо бізнеси…" : "Finding businesses…")
+            : labels.search.submit}
+          {isSubmitting ? (
+            <Loader2 aria-hidden className="motion-safe:animate-spin" />
+          ) : (
+            <ArrowRight aria-hidden />
+          )}
+        </Button>
+      </div>
     </form>
   );
 }

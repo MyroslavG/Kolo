@@ -1,8 +1,19 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { reportClientError } from "@/components/client-error-reporter";
+
+import { defaultLocale, localeCookieName, normalizeLocale } from "@/lib/i18n";
+
+function getLocale() {
+  const cookie = document.cookie.split("; ").find((item) => item.startsWith(`${localeCookieName}=`));
+  return normalizeLocale(cookie?.split("=")[1]);
+}
+
+function subscribe() {
+  return () => {};
+}
 
 export default function GlobalError({
   error,
@@ -21,46 +32,24 @@ export default function GlobalError({
     });
   }, [error]);
 
+  const locale = useSyncExternalStore(subscribe, getLocale, () => defaultLocale);
+  const uk = locale === "uk";
+
+  // This boundary replaces the root layout, including its styles and providers.
   return (
-    <html lang="uk">
-      <body>
-        <main
-          style={{
-            display: "grid",
-            minHeight: "100vh",
-            padding: "24px",
-            placeItems: "center",
-          }}
-        >
-          <section
-            style={{
-              border: "1px solid #d7dfdc",
-              borderRadius: "8px",
-              fontFamily: "system-ui, sans-serif",
-              maxWidth: "520px",
-              padding: "24px",
-              textAlign: "center",
-            }}
-          >
-            <p style={{ color: "#2d6f62", fontWeight: 700 }}>
-              Something went wrong
-            </p>
-            <h1>Please try again</h1>
-            <p>The error was logged for review.</p>
+    <html lang={locale}>
+      <body style={{ margin: 0, fontFamily: "system-ui, sans-serif" }}>
+        <main style={{ display: "grid", minHeight: "100dvh", placeItems: "center" }}>
+          <section role="alert" style={{ margin: 16, maxWidth: 520, padding: "32px", borderRadius: 28, background: "#211529", color: "white" }}>
+            <h1 style={{ marginTop: 0, letterSpacing: "-0.04em", lineHeight: 1.15 }}>
+              {uk ? "Не вдалося відкрити Kolo" : "We couldn’t open Kolo"}
+            </h1>
             <button
               type="button"
               onClick={reset}
-              style={{
-                background: "#2d6f62",
-                border: 0,
-                borderRadius: "8px",
-                color: "white",
-                cursor: "pointer",
-                fontWeight: 700,
-                padding: "12px 16px",
-              }}
+              style={{ background: "#ffd54d", border: 0, borderRadius: 32, color: "#211529", cursor: "pointer", font: "inherit", fontWeight: 700, padding: "14px 20px" }}
             >
-              Try again
+              {uk ? "Спробувати ще раз" : "Try again"}
             </button>
           </section>
         </main>

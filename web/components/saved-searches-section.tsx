@@ -1,5 +1,5 @@
 import { BellRing, X } from "lucide-react";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 
 import { removeSavedSearch } from "@/app/dashboard/actions";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,7 @@ export function SavedSearchesSection({
   return (
     <section className="grid gap-4">
       <div>
-        <h2 className="text-2xl font-black tracking-normal">{labels.title}</h2>
+        <h2 className="text-3xl font-extrabold tracking-[-0.04em]">{labels.title}</h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
           {labels.intro}
         </p>
@@ -52,10 +52,10 @@ export function SavedSearchesSection({
       {searches.length > 0 ? (
         <div className="grid gap-2">
           {searches.map((search) => (
-            <Card className="border-border/80 bg-card shadow-none" key={search.id}>
-              <CardContent className="flex min-h-14 items-center gap-3 p-3">
-                <BellRing className="h-4 w-4 shrink-0 text-primary" strokeWidth={2.5} />
-                <Link href={getSavedSearchHref(search)} className="min-w-0 flex-1 text-sm font-bold leading-5 hover:underline">
+            <Card className="rounded-2xl border-foreground/10 bg-card shadow-none" key={search.id}>
+              <CardContent className="flex min-h-16 min-w-0 items-center gap-3 p-4">
+                <BellRing className="size-10 shrink-0 rounded-full bg-[#ffd54d] p-2.5 text-[#211529]" strokeWidth={2.5} />
+                <Link href={getSavedSearchHref(search)} className="min-w-0 flex-1 text-sm font-bold leading-5 [overflow-wrap:anywhere] hover:underline">
                   {getSavedSearchLabel(search, categories, locale, labels.localOnly)}
                 </Link>
                 <form action={removeSavedSearch}>
@@ -76,9 +76,12 @@ export function SavedSearchesSection({
           ))}
         </div>
       ) : (
-        <Card className="border-dashed bg-card/70 shadow-none">
-          <CardContent className="p-6 text-sm font-semibold text-muted-foreground">
+        <Card className="rounded-3xl border-foreground/10 bg-card shadow-none">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 p-6 text-sm font-semibold text-muted-foreground">
             {labels.empty}
+            <Button asChild variant="brand">
+              <Link href="/search">{locale === "uk" ? "Почати пошук" : "Start a search"}</Link>
+            </Button>
           </CardContent>
         </Card>
       )}

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import "@/app/globals.css";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { ClientErrorReporter } from "@/components/client-error-reporter";
+import { NavigationFeedback } from "@/components/navigation-feedback";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { SupportWidget } from "@/components/support-widget";
@@ -30,8 +31,11 @@ export const metadata: Metadata = {
     type: "website",
   },
   icons: {
-    icon: [{ url: "/favicon.png", type: "image/png" }],
-    apple: [{ url: "/kolo-logo.png", type: "image/png" }],
+    icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48", type: "image/x-icon" },
+      { url: "/favicon.png?v=2", sizes: "32x32", type: "image/png" },
+    ],
+    apple: [{ url: "/kolo-logo.png?v=2", sizes: "180x180", type: "image/png" }],
   },
 };
 
@@ -56,11 +60,13 @@ export default async function RootLayout({
           <Suspense fallback={null}>
             <AnalyticsTracker />
           </Suspense>
-          <div className="flex min-h-screen flex-col">
-            <SiteHeader locale={locale} />
-            <main className="flex-1">{children}</main>
-            <SiteFooter locale={locale} />
-          </div>
+          <NavigationFeedback locale={locale}>
+            <div className="flex min-h-screen flex-col">
+              <SiteHeader locale={locale} />
+              <main className="flex-1">{children}</main>
+              <SiteFooter locale={locale} />
+            </div>
+          </NavigationFeedback>
           <SupportWidget locale={locale} />
         </ThemeProvider>
         <Analytics />

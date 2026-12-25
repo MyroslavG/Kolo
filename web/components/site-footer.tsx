@@ -1,5 +1,5 @@
-import Link from "next/link";
-import Image from "next/image";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { ChevronDown } from "lucide-react";
 
 import { categories, cities } from "@/lib/data";
 import { copy, localizeCategories, localizeCities, type Locale } from "@/lib/i18n";
@@ -15,62 +15,65 @@ export function SiteFooter({ locale }: SiteFooterProps) {
   const privacyLabel = locale === "uk" ? "Політика конфіденційності" : "Privacy Policy";
   const supportLabel = locale === "uk" ? "Підтримка" : "Support";
 
+  const directories = [
+    {
+      title: labels.cities,
+      links: localizedCities.map((city) => ({
+        name: city.name,
+        href: `/${city.slug}/restaurants`,
+      })),
+    },
+    {
+      title: labels.categories,
+      links: localizedCategories.map((category) => ({
+        name: category.name,
+        href: `/search?category=${category.slug}`,
+      })),
+    },
+  ];
+
   return (
-    <footer className="border-t bg-card/40">
-      <div className="container grid gap-8 py-10 md:grid-cols-[1.5fr_1fr_1fr]">
-        <div>
-          <Link href="/" className="inline-flex items-center gap-2 text-lg font-black">
-            <span className="grid h-9 w-9 place-items-center overflow-hidden rounded-md border bg-card">
-              <Image
-                alt=""
-                className="h-7 w-7 object-contain dark:invert"
-                height={28}
-                src="/kolo-logo.png"
-                width={28}
+    <footer className="rounded-t-[2rem] bg-[#211529] text-white sm:rounded-t-[3rem]">
+      <div className="container pt-8 pb-24 sm:pt-12 sm:pb-9">
+        <div className="grid gap-6 md:grid-cols-[2fr_3fr] md:gap-16">
+          <div>
+            <Link href="/" aria-label="Kolo" className="inline-flex">
+              <span
+                aria-hidden
+                className="h-16 w-16 bg-[#ffd54d] [mask:url('/kolo.svg')_center/contain_no-repeat]"
               />
-            </span>
-            <span>Kolo</span>
+            </Link>
+            <p className="mt-3 max-w-sm text-sm leading-6 text-white/75">
+              {labels.text}
+            </p>
+          </div>
+          <div>
+            {directories.map(({ title, links }) => (
+              <details key={title} className="group border-b border-white/15">
+                <summary className="flex cursor-pointer list-none items-center justify-between py-4 text-xl font-bold tracking-tight hover:text-[#ffd54d] [&::-webkit-details-marker]:hidden">
+                  {title}
+                  <ChevronDown aria-hidden className="size-5 text-[#ffd54d] transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 pb-5 text-sm text-white/80 lg:grid-cols-3">
+                  {links.map(({ href, name }) => (
+                    <Link key={href} href={href} loadingType="search" loadingName={name} className="py-1.5 hover:text-[#ffd54d]">
+                      {name}
+                    </Link>
+                  ))}
+                </div>
+              </details>
+            ))}
+          </div>
+        </div>
+        <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-white/80 sm:pr-48 md:mt-10">
+          <span className="order-last w-full text-white/60 md:order-first md:mr-auto md:w-auto">
+            © {new Date().getFullYear()} Kolo
+          </span>
+          <Link className="hover:text-[#ffd54d]" href="/events">
+            {locale === "uk" ? "Події" : "Events"}
           </Link>
-          <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
-            {labels.text}
-          </p>
-          <div className="mt-4 flex flex-wrap gap-4">
-            <Link className="inline-flex text-sm font-bold text-muted-foreground hover:text-foreground" href="/events">
-              {locale === "uk" ? "Події" : "Events"}
-            </Link>
-            <Link
-              className="inline-flex text-sm font-bold text-muted-foreground transition hover:text-foreground"
-              href="/support"
-            >
-              {supportLabel}
-            </Link>
-            <Link
-              className="inline-flex text-sm font-bold text-muted-foreground transition hover:text-foreground"
-              href="/privacy"
-            >
-              {privacyLabel}
-            </Link>
-          </div>
-        </div>
-        <div>
-          <p className="text-sm font-semibold">{labels.cities}</p>
-          <div className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
-            {localizedCities.map((city) => (
-              <Link key={city.slug} href={`/${city.slug}/restaurants`}>
-                {city.name}
-              </Link>
-            ))}
-          </div>
-        </div>
-        <div>
-          <p className="text-sm font-semibold">{labels.categories}</p>
-          <div className="mt-3 grid grid-cols-2 gap-2 text-sm text-muted-foreground">
-            {localizedCategories.map((category) => (
-              <Link key={category.slug} href={`/search?category=${category.slug}`}>
-                {category.name}
-              </Link>
-            ))}
-          </div>
+          <Link className="hover:text-[#ffd54d]" href="/support">{supportLabel}</Link>
+          <Link className="hover:text-[#ffd54d]" href="/privacy">{privacyLabel}</Link>
         </div>
       </div>
     </footer>

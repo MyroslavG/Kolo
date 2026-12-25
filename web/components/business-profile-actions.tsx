@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 
 import { Button } from "@/components/ui/button";
 import { copy, type Locale } from "@/lib/i18n";
@@ -15,7 +15,7 @@ export function BusinessProfileActions({
   const labels = copy[locale].claim;
 
   return (
-    <Button asChild className="w-full justify-center">
+    <Button asChild variant="brand" className="min-h-12 w-full justify-center whitespace-normal">
       <Link href={dashboardHref}>{labels.claim}</Link>
     </Button>
   );

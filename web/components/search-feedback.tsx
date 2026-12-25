@@ -61,13 +61,13 @@ export function SearchFeedback({
       ? {
           negative: "Ні",
           positive: "Так",
-          question: "Результати були корисними?",
+          question: "Знайшли те, що шукали?",
           thanks: "Дякуємо за відгук.",
         }
       : {
           negative: "No",
           positive: "Yes",
-          question: "Were these results helpful?",
+          question: "Did you find what you needed?",
           thanks: "Thank you for your feedback.",
         };
 
@@ -105,17 +105,17 @@ export function SearchFeedback({
   }
 
   return (
-    <section className="mt-6 flex flex-col gap-3 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
+    <section className="mt-5 flex flex-col gap-3 rounded-3xl bg-muted/60 p-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-sm font-semibold text-muted-foreground">
         {feedback === undefined ? copy.question : copy.thanks}
       </p>
       {feedback === undefined ? (
         <div className="flex gap-2">
-          <Button onClick={() => submitFeedback(true)} size="sm" variant="outline">
+          <Button className="rounded-full" onClick={() => submitFeedback(true)} size="sm" variant="outline">
             <ThumbsUp className="h-4 w-4" />
             {copy.positive}
           </Button>
-          <Button onClick={() => submitFeedback(false)} size="sm" variant="outline">
+          <Button className="rounded-full" onClick={() => submitFeedback(false)} size="sm" variant="outline">
             <ThumbsDown className="h-4 w-4" />
             {copy.negative}
           </Button>

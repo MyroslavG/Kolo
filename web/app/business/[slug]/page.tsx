@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { cache } from "react";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { notFound } from "next/navigation";
 import {
   ExternalLink,
@@ -12,6 +13,7 @@ import {
   UsersRound,
 } from "lucide-react";
 
+import { OwnerHelp } from "@/components/owner-help";
 import { BusinessContentCards } from "@/components/business-content-cards";
 import { BusinessLogo } from "@/components/business-logo";
 import { BusinessProfileActions } from "@/components/business-profile-actions";
@@ -53,13 +55,20 @@ export function generateStaticParams() {
   return [];
 }
 
+// Both metadata and the page use the same request-scoped profile lookup.
+const getProfile = cache(async (slug: string) => {
+  const user = await getCurrentUser();
+  const business = await getDirectoryBusiness(slug, user?.id);
+  return { business, user };
+});
+
 export async function generateMetadata({
   params,
 }: BusinessProfilePageProps): Promise<Metadata> {
   const { slug } = await params;
   const locale = await getRequestLocale();
   const labels = copy[locale].business;
-  const business = await getDirectoryBusiness(slug);
+  const { business } = await getProfile(slug);
 
   if (!business) {
     return {
@@ -90,8 +99,7 @@ export default async function BusinessProfilePage({
   const resolvedSearchParams = searchParams ? await searchParams : {};
   const locale = await getRequestLocale();
   const labels = copy[locale];
-  const user = await getCurrentUser();
-  const rawBusiness = await getDirectoryBusiness(slug, user?.id);
+  const { user, business: rawBusiness } = await getProfile(slug);
 
   if (!rawBusiness) {
     notFound();
@@ -102,7 +110,7 @@ export default async function BusinessProfilePage({
   );
   const canViewContacts = Boolean(user);
   const dashboardHref = rawBusiness.registrationId
-    ? `/dashboard#business-${rawBusiness.registrationId}`
+    ? `/dashboard?view=business#business-${rawBusiness.registrationId}`
     : "/dashboard";
   const business = localizeBusiness(rawBusiness, locale);
   const instagramUrl = rawBusiness.instagram
@@ -171,84 +179,150 @@ export default async function BusinessProfilePage({
         city={rawBusiness.city}
         metadata={searchMetadata}
       />
-      <section className="container py-6">
-        <div className="mb-5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <Link href="/" className="hover:text-hover-blue-foreground dark:hover:text-hover-blue">
-            {labels.common.home}
-          </Link>
-          <span>/</span>
-          <Link
-            href={categoryHref}
-            className="hover:text-hover-blue-foreground dark:hover:text-hover-blue"
-          >
-            {business.city} {business.category}
-          </Link>
-          <span>/</span>
-          <span>{business.name}</span>
-        </div>
-
-        <div className="relative overflow-hidden rounded-2xl border bg-card p-6 shadow-sm md:p-10">
-          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary via-muted-foreground/35 to-transparent" />
-          <div className="relative max-w-4xl">
-            <div className="flex flex-wrap items-center gap-3">
-              <BusinessLogo
-                className="h-14 w-14 bg-background/85"
-                logoUrl={business.logoUrl}
-                name={business.name}
-              />
-              <Badge className="border-accent/30 bg-accent/15 text-accent">
-                {business.category}
-              </Badge>
-              {business.servesAllCanada ? (
-                <Badge
-                  variant="outline"
-                  className="bg-secondary text-foreground"
-                >
-                  <Globe2 className="mr-1.5 h-3.5 w-3.5" />
-                  {servesAllCanadaLabel}
-                </Badge>
-              ) : null}
+      <section className="container pb-12 pt-4 sm:pt-6">
+        <nav aria-label={labels.common.home} className="mb-5 flex flex-wrap items-center gap-2 text-sm font-semibold text-muted-foreground [overflow-wrap:anywhere]">
+          <Link href="/" className="hover:text-foreground">{labels.common.home}</Link>
+          <span aria-hidden>/</span>
+          <Link href={categoryHref} loadingName={business.category} className="hover:text-foreground">{business.city} · {business.category}</Link>
+        </nav>
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
+          <div className="min-w-0 rounded-[1.75rem] bg-[#f1ebf6] p-5 text-[#211529] dark:bg-[#33243f] dark:text-white sm:p-8">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-[1.25rem] bg-[#ffd54d] text-2xl font-black text-[#211529] sm:size-20">
+                  <span aria-hidden>{business.name.slice(0, 2).toUpperCase()}</span>
+                  <BusinessLogo loading="eager" className="absolute inset-0 size-full rounded-none bg-white shadow-none ring-0" logoUrl={business.logoUrl} name={business.name} />
+                </div>
+                <div className="hidden min-w-0 [overflow-wrap:anywhere] sm:block">
+                  <Link href={categoryHref} loadingName={business.category} className="font-bold hover:underline [overflow-wrap:anywhere]">{business.category}</Link>
+                  <p className="mt-1 flex items-center gap-1.5 text-sm font-medium opacity-75"><MapPin className="size-4 shrink-0" />{locationLabel}</p>
+                </div>
+              </div>
+              <div className="flex shrink-0 gap-2 [&_button]:rounded-full [&_a]:rounded-full">
+                <ShareBusinessButton businessName={business.name} href={nextPath} locale={locale} />
+                <SaveBusinessButton businessId={rawBusiness.id} canSave={canViewContacts} isSaved={rawBusiness.isSaved} locale={locale} slug={rawBusiness.slug} />
+              </div>
             </div>
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <h1 className="text-balance text-4xl font-black tracking-normal md:text-6xl">
-                {business.name}
-              </h1>
-              {business.verifiedAt ? (
-                <Badge variant="green" className="h-8 gap-1.5 px-3">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {labels.business.verified}
-                </Badge>
-              ) : null}
-              {followerCount > 0 ? (
-                <Badge variant="outline" className="h-8 gap-1.5 bg-background/70 px-3">
-                  <UsersRound className="h-3.5 w-3.5" />
-                  {followerLabel}
-                </Badge>
-              ) : null}
+            <h1 className="mt-5 text-[clamp(2rem,4.5vw,3.75rem)] font-extrabold leading-[1.06] tracking-[-0.045em] [overflow-wrap:anywhere]">{business.name}</h1>
+            <p className="mt-2 text-sm font-semibold sm:hidden"><Link href={categoryHref} loadingName={business.category}>{business.category}</Link> · {locationLabel}</p>
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-bold empty:hidden [&_svg]:size-4">
+              {business.verifiedAt ? <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ffd54d] px-3 py-2 text-[#211529]"><ShieldCheck />{labels.business.verified}</span> : null}
+              {business.servesAllCanada ? <span className="inline-flex items-center gap-1.5 rounded-full bg-foreground/5 px-3 py-2"><Globe2 />{servesAllCanadaLabel}</span> : null}
+              {followerCount > 0 ? <span className="inline-flex items-center gap-1.5 px-1"><UsersRound />{followerLabel}</span> : null}
             </div>
-            <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-              {locationLabel ? (
-                <span className="flex items-center gap-1.5">
-                  <MapPin className="h-4 w-4 text-primary" />
-                  {locationLabel}
-                </span>
-              ) : null}
-            </p>
           </div>
-        </div>
-      </section>
-
-      <section className="container grid gap-8 pb-12 lg:grid-cols-[1fr_360px]">
-        <div>
-          <div className="grid gap-8">
-            <div>
-              <h2 className="text-2xl font-bold">{labels.business.about}</h2>
-              <p className="mt-3 max-w-3xl text-base leading-8 text-muted-foreground">
-                {business.longDescription}
-              </p>
+          <aside className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-stretch">
+            <div className="rounded-[1.6rem] border border-foreground/10 bg-card p-4 shadow-sm sm:p-5 lg:sticky lg:top-28 [&_svg]:shrink-0">
+              {canViewContacts ? <h2 className="text-xl font-extrabold tracking-tight">{labels.common.contact}</h2> : null}
+              {rawBusiness.ownerId ? <div className="mt-3 first:mt-0">
+                <MessageBusinessButton
+                  businessId={rawBusiness.id}
+                  businessOwnerId={rawBusiness.ownerId}
+                  isOwner={isOwner}
+                  isSignedIn={canViewContacts}
+                  locale={locale}
+                  slug={rawBusiness.slug}
+                />
+              </div> : null}
+              {canViewContacts ? (business.phone || websiteUrl || instagramUrl || business.address ? (
+                <div className="mt-3 grid gap-2 text-sm font-semibold">
+                  {business.phone ? (
+                    <AnalyticsLink
+                      analytics={{
+                        businessId: rawBusiness.id,
+                        businessName: business.name,
+                        businessSlug: business.slug,
+                        contactType: "phone",
+                        surface: "business_profile_contact",
+                      }}
+                      href={`tel:${business.phone}`}
+                      className="flex items-center gap-3 min-w-0 rounded-2xl bg-muted/60 p-3 [overflow-wrap:anywhere] transition hover:bg-[#ffd54d]/20"
+                    >
+                      <Phone className="h-4 w-4 text-primary" />
+                      {business.phone}
+                    </AnalyticsLink>
+                  ) : null}
+                  {business.website && websiteUrl ? (
+                    <AnalyticsLink
+                      analytics={{
+                        businessId: rawBusiness.id,
+                        businessName: business.name,
+                        businessSlug: business.slug,
+                        contactType: "website",
+                        surface: "business_profile_contact",
+                      }}
+                      className="flex items-center gap-3 min-w-0 rounded-2xl bg-muted/60 p-3 [overflow-wrap:anywhere] transition hover:bg-[#ffd54d]/20"
+                      href={websiteUrl}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      <Globe2 className="h-4 w-4 text-primary" />
+                      {formatExternalUrl(business.website)}
+                      <ExternalLink className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
+                    </AnalyticsLink>
+                  ) : null}
+                  {business.instagram ? (
+                    <AnalyticsLink
+                      analytics={{
+                        businessId: rawBusiness.id,
+                        businessName: business.name,
+                        businessSlug: business.slug,
+                        contactType: "instagram",
+                        surface: "business_profile_contact",
+                      }}
+                      href={instagramUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-3 min-w-0 rounded-2xl bg-muted/60 p-3 [overflow-wrap:anywhere] transition hover:bg-[#ffd54d]/20"
+                    >
+                      <Instagram className="h-4 w-4 text-primary" />
+                      {instagramHandle}
+                      <ExternalLink className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
+                    </AnalyticsLink>
+                  ) : null}
+                  {business.address ? (
+                    <AnalyticsLink
+                      analytics={{
+                        businessId: rawBusiness.id,
+                        businessName: business.name,
+                        businessSlug: business.slug,
+                        contactType: "route",
+                        surface: "business_profile_contact",
+                      }}
+                      className="flex items-start gap-3 min-w-0 rounded-2xl bg-muted/60 p-3 [overflow-wrap:anywhere] transition hover:bg-[#ffd54d]/20"
+                      href={addressMapUrl}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      <MapPin className="mt-0.5 h-4 w-4 text-primary" />
+                      <span>{business.address}</span>
+                      <ExternalLink className="ml-auto mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
+                    </AnalyticsLink>
+                  ) : null}
+                </div>
+              ) : !rawBusiness.ownerId ? <p className="mt-3 text-sm text-muted-foreground">{locale === "uk" ? "Контактів поки немає." : "No contact details added yet."}</p> : null) : (
+                <ContactAccessCard
+                  className="bg-transparent px-0 pb-0 pt-4 first:pt-0 dark:bg-transparent [&>div]:flex-row [&>div]:items-start"
+                  locale={locale}
+                  nextPath={nextPath}
+                />
+              )}
+              {!rawBusiness.ownerId ? <OwnerHelp locale={locale} slug={business.slug} /> : null}
+              {isOwner ? (
+                <>
+                  <Separator className="my-5" />
+                  <BusinessProfileActions
+                    dashboardHref={dashboardHref}
+                    locale={locale}
+                  />
+                </>
+              ) : null}
             </div>
+          </aside>
+          <div className="grid min-w-0 gap-8 [overflow-wrap:anywhere] lg:col-start-1 lg:row-start-2">
             {serviceItems.length > 0 ? (
               <BusinessContentSection
+                id="services"
                 business={business}
                 canViewContacts={canViewContacts}
                 items={serviceItems}
@@ -260,6 +334,7 @@ export default async function BusinessProfilePage({
             ) : null}
             {eventItems.length > 0 ? (
               <BusinessContentSection
+                id="events"
                 business={business}
                 canViewContacts={canViewContacts}
                 items={eventItems}
@@ -271,6 +346,7 @@ export default async function BusinessProfilePage({
             ) : null}
             {productItems.length > 0 ? (
               <BusinessContentSection
+                id="products"
                 business={business}
                 canViewContacts={canViewContacts}
                 items={productItems}
@@ -280,198 +356,64 @@ export default async function BusinessProfilePage({
                 title={contentLabels.products}
               />
             ) : null}
-            <div>
-              <h2 className="text-2xl font-bold">
+            {business.longDescription ? <div id="about" className="scroll-mt-28">
+              <h2 className="text-2xl font-extrabold tracking-[-0.035em] sm:text-3xl">{labels.business.about}</h2>
+              <p className="mt-3 max-w-3xl whitespace-pre-line text-base leading-7 text-foreground/80 [overflow-wrap:anywhere]">
+                {business.longDescription}
+              </p>
+            </div> : null}
+            {business.languages.length ? <div>
+              <h2 className="text-2xl font-extrabold tracking-[-0.035em] sm:text-3xl">
                 {labels.business.languages}
               </h2>
               <div className="mt-3 flex flex-wrap gap-2">
                 {business.languages.map((language) => (
-                  <Badge key={language} variant="green">
+                  <Badge key={language} variant="outline" className="rounded-full bg-muted px-3 py-1.5">
                     <Languages className="mr-1.5 h-3.5 w-3.5" />
                     {language}
                   </Badge>
                 ))}
               </div>
-            </div>
-            <div>
-              <h2 className="text-2xl font-bold">{labels.business.tags}</h2>
+            </div> : null}
+            {business.tags.length ? <div>
+              <h2 className="text-2xl font-extrabold tracking-[-0.035em] sm:text-3xl">{labels.business.tags}</h2>
               <div className="mt-3 flex flex-wrap gap-2">
                 {business.tags.map((tag) => (
-                  <Badge key={tag} variant="outline">
+                  <Badge key={tag} variant="outline" className="max-w-full rounded-full px-3 py-1.5 [overflow-wrap:anywhere]">
                     {tag}
                   </Badge>
                 ))}
               </div>
-            </div>
-            <div>
-              <h2 className="text-2xl font-bold">{labels.business.location}</h2>
-              {business.address && canViewContacts ? (
-                <>
-                  <AnalyticsLink
-                    analytics={{
-                      businessId: rawBusiness.id,
-                      businessName: business.name,
-                      businessSlug: business.slug,
-                      contactType: "route",
-                      surface: "business_profile_location",
-                    }}
-                    className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground transition hover:text-primary"
-                    href={addressMapUrl}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    {business.address}
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </AnalyticsLink>
-                  <div className="mt-4 overflow-hidden rounded-lg border bg-card">
-                    <MapEmbed
-                      query={rawBusiness.address}
-                      title={labels.business.mapTitle(business.name)}
-                      className="h-80 w-full"
-                    />
-                  </div>
-                </>
-              ) : business.address ? (
-                <ContactAccessCard
-                  className="mt-3 max-w-xl"
-                  locale={locale}
-                  nextPath={nextPath}
-                  tone="map"
+            </div> : null}
+            {business.address && canViewContacts ? <div id="location" className="scroll-mt-28">
+              <h2 className="text-2xl font-extrabold tracking-[-0.035em] sm:text-3xl">{labels.business.location}</h2>
+              <AnalyticsLink
+                analytics={{
+                  businessId: rawBusiness.id,
+                  businessName: business.name,
+                  businessSlug: business.slug,
+                  contactType: "route",
+                  surface: "business_profile_location",
+                }}
+                className="mt-2 inline-flex max-w-full items-center gap-2 text-sm font-semibold text-muted-foreground transition hover:text-primary [overflow-wrap:anywhere]"
+                href={addressMapUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                {business.address}
+                <ExternalLink className="h-3.5 w-3.5" />
+              </AnalyticsLink>
+              <div className="mt-4 overflow-hidden rounded-[1.5rem] border border-foreground/10 bg-card">
+                <MapEmbed
+                  query={rawBusiness.address}
+                  title={labels.business.mapTitle(business.name)}
+                  className="h-80 w-full"
                 />
-              ) : (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {labels.business.noAddress}
-                </p>
-              )}
-            </div>
+              </div>
+            </div> : null}
           </div>
         </div>
-
-        <aside className="lg:pt-16">
-          <div className="sticky top-24 rounded-lg border bg-card p-5 shadow-sm">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-bold">{labels.common.contact}</h2>
-              <div className="flex items-center gap-2">
-                <ShareBusinessButton
-                  businessName={business.name}
-                  href={nextPath}
-                  locale={locale}
-                />
-                <SaveBusinessButton
-                  businessId={rawBusiness.id}
-                  canSave={canViewContacts}
-                  isSaved={rawBusiness.isSaved}
-                  locale={locale}
-                  slug={rawBusiness.slug}
-                />
-              </div>
-            </div>
-            <div className="mt-4">
-              <MessageBusinessButton
-                businessId={rawBusiness.id}
-                businessOwnerId={rawBusiness.ownerId}
-                isOwner={isOwner}
-                isSignedIn={canViewContacts}
-                locale={locale}
-                slug={rawBusiness.slug}
-              />
-            </div>
-            {canViewContacts ? (
-              <div className="mt-4 grid gap-3 text-sm">
-                {business.phone ? (
-                  <AnalyticsLink
-                    analytics={{
-                      businessId: rawBusiness.id,
-                      businessName: business.name,
-                      businessSlug: business.slug,
-                      contactType: "phone",
-                      surface: "business_profile_contact",
-                    }}
-                    href={`tel:${business.phone}`}
-                    className="flex items-center gap-3 rounded-md border bg-background p-3 transition hover:border-hover-blue-border hover:bg-hover-blue/35"
-                  >
-                    <Phone className="h-4 w-4 text-primary" />
-                    {business.phone}
-                  </AnalyticsLink>
-                ) : null}
-                {business.website && websiteUrl ? (
-                  <AnalyticsLink
-                    analytics={{
-                      businessId: rawBusiness.id,
-                      businessName: business.name,
-                      businessSlug: business.slug,
-                      contactType: "website",
-                      surface: "business_profile_contact",
-                    }}
-                    className="flex items-center gap-3 rounded-md border bg-background p-3 transition hover:border-hover-blue-border hover:bg-hover-blue/35"
-                    href={websiteUrl}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    <Globe2 className="h-4 w-4 text-primary" />
-                    {formatExternalUrl(business.website)}
-                    <ExternalLink className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
-                  </AnalyticsLink>
-                ) : null}
-                {business.instagram ? (
-                  <AnalyticsLink
-                    analytics={{
-                      businessId: rawBusiness.id,
-                      businessName: business.name,
-                      businessSlug: business.slug,
-                      contactType: "instagram",
-                      surface: "business_profile_contact",
-                    }}
-                    href={instagramUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-3 rounded-md border bg-background p-3 transition hover:border-hover-blue-border hover:bg-hover-blue/35"
-                  >
-                    <Instagram className="h-4 w-4 text-primary" />
-                    {instagramHandle}
-                    <ExternalLink className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
-                  </AnalyticsLink>
-                ) : null}
-                {business.address ? (
-                  <AnalyticsLink
-                    analytics={{
-                      businessId: rawBusiness.id,
-                      businessName: business.name,
-                      businessSlug: business.slug,
-                      contactType: "route",
-                      surface: "business_profile_contact",
-                    }}
-                    className="flex items-start gap-3 rounded-md border bg-background p-3 transition hover:border-hover-blue-border hover:bg-hover-blue/35"
-                    href={addressMapUrl}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    <MapPin className="mt-0.5 h-4 w-4 text-primary" />
-                    <span>{business.address}</span>
-                    <ExternalLink className="ml-auto mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
-                  </AnalyticsLink>
-                ) : null}
-              </div>
-            ) : (
-              <ContactAccessCard
-                className="mt-4"
-                locale={locale}
-                nextPath={nextPath}
-              />
-            )}
-            {isOwner ? (
-              <>
-                <Separator className="my-5" />
-                <BusinessProfileActions
-                  dashboardHref={dashboardHref}
-                  locale={locale}
-                />
-              </>
-            ) : null}
-          </div>
-        </aside>
       </section>
-
     </article>
   );
 }
@@ -481,6 +423,7 @@ function getSearchParamValue(value: string | string[] | undefined) {
 }
 
 function BusinessContentSection({
+  id,
   business,
   canViewContacts,
   items,
@@ -489,6 +432,7 @@ function BusinessContentSection({
   nextPath,
   title,
 }: {
+  id: string;
   business: Pick<
     Business,
     | "address"
@@ -510,8 +454,8 @@ function BusinessContentSection({
   title: string;
 }) {
   return (
-    <section>
-      <h2 className="text-2xl font-bold">{title}</h2>
+    <section id={id} className="min-w-0 scroll-mt-28">
+      <h2 className="text-2xl font-extrabold tracking-[-0.035em] sm:text-3xl">{title}</h2>
       <div className="mt-3">
         <BusinessContentCards
           canViewContacts={canViewContacts}

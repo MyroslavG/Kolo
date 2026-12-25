@@ -1,4 +1,5 @@
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { HeaderSignIn } from "@/components/header-sign-in";
 import {
   BarChart3,
   Bell,
@@ -8,11 +9,10 @@ import {
   RadioTower,
   SearchCheck,
   ShieldCheck,
-  UserRound,
   UsersRound,
 } from "lucide-react";
 
-import { signInWithGoogle, signOut } from "@/app/auth/actions";
+import { signOut } from "@/app/auth/actions";
 import { Button } from "@/components/ui/button";
 import { getCurrentUser, isCurrentUserAdmin } from "@/lib/supabase/auth";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -58,13 +58,7 @@ export async function AuthMenu({
 
   if (!isSignedIn) {
     return (
-      <form action={signInWithGoogle}>
-        <input type="hidden" name="next" value="/dashboard" />
-        <Button type="submit" variant="secondary" size="sm">
-          <UserRound className="h-4 w-4" />
-          {labels.signIn}
-        </Button>
-      </form>
+      <HeaderSignIn locale={locale} label={labels.signIn} />
     );
   }
 

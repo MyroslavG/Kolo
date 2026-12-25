@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { ExternalLink, Globe2, Lock, MapPin, Phone, UsersRound } from "lucide-react";
 
 import { BusinessLogo } from "@/components/business-logo";
@@ -57,13 +57,14 @@ export function BusinessCard({
     : `/business/${business.slug}`;
 
   return (
-    <Card className="group relative overflow-hidden border-border bg-card shadow-sm transition duration-300 hover:-translate-y-1 hover:border-hover-blue-border hover:shadow-soft">
+    <Card className="group relative flex min-w-0 flex-col overflow-hidden active:border-[#ffd54d] motion-safe:active:scale-[0.99] rounded-[1.5rem] border-foreground/10 bg-card shadow-sm transition hover:border-[#705282]/40 hover:shadow-[0_8px_24px_#21152910]">
       <Link
         href={businessHref}
+        loadingName={business.name}
         className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         aria-label={business.name}
       />
-      <div className="absolute right-4 top-4 z-20 flex items-center gap-2">
+      <div className="absolute right-3 top-3 z-20 flex items-center gap-1 [&_a]:rounded-full [&_button]:rounded-full">
         <ShareBusinessButton
           businessName={business.name}
           href={`/business/${business.slug}`}
@@ -77,36 +78,38 @@ export function BusinessCard({
           slug={business.slug}
         />
       </div>
-      <CardContent className="pointer-events-none relative z-10 grid gap-4 p-4 pr-28">
-        <div className="flex items-start justify-between gap-3">
-          <Badge variant="accent">{business.category}</Badge>
+      <CardContent className="pointer-events-none relative z-10 flex min-w-0 flex-1 flex-col gap-3 p-4 sm:p-5">
+        <div className="flex min-h-10 items-center gap-2 pr-[5.25rem]">
           <BusinessLogo
-            className="h-11 w-11 transition group-hover:border-hover-blue-border group-hover:bg-hover-blue/40"
+            className="h-10 w-10 rounded-xl bg-white ring-0"
             loading={priority ? "eager" : "lazy"}
             logoUrl={business.logoUrl}
             name={business.name}
           />
+          <Badge variant="outline" className="min-w-0 rounded-full border-0 bg-[#f1ebf6] py-1 text-[#563963] dark:bg-[#432d51] dark:text-[#ffe384]">
+            <span className="truncate">{business.category}</span>
+          </Badge>
         </div>
         <div>
           <div className="flex items-start justify-between gap-3">
-            <span className="line-clamp-2 text-2xl font-black leading-tight transition group-hover:text-hover-blue-foreground dark:group-hover:text-hover-blue-foreground">
+            <span className="line-clamp-2 min-w-0 text-[1.4rem] font-extrabold leading-tight tracking-[-0.035em] [overflow-wrap:anywhere] transition group-hover:text-[#624373] dark:group-hover:text-[#ffd54d]">
               {business.name}
             </span>
             {distanceLabel ? (
-              <span className="shrink-0 rounded-md bg-hover-blue px-2 py-1 text-xs font-bold text-hover-blue-foreground">
+              <span className="shrink-0 rounded-full bg-[#ffd54d]/25 px-2 py-1 text-xs font-bold">
                 {distanceLabel}
               </span>
             ) : null}
           </div>
           <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             {followerCount > 0 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 font-semibold text-foreground">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
                 <UsersRound className="h-3.5 w-3.5" />
                 {followerLabel}
               </span>
             ) : null}
             {business.servesAllCanada ? (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 font-semibold text-foreground">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
                 <Globe2 className="h-3.5 w-3.5" />
                 {servesAllCanadaLabel}
               </span>
@@ -119,14 +122,14 @@ export function BusinessCard({
             ) : null}
           </p>
           <p
-            className="mt-3 line-clamp-2 text-sm leading-6 text-muted-foreground"
+            className="mt-3 line-clamp-2 text-sm leading-6 [overflow-wrap:anywhere] text-muted-foreground"
             title={business.description}
           >
             {descriptionPreview}
           </p>
         </div>
         {hasContactPreview && canViewContacts ? (
-          <div className="grid gap-2 border-t pt-3 text-sm text-muted-foreground">
+          <div className="grid mt-auto gap-2 border-t border-foreground/10 pt-3 text-sm text-muted-foreground">
             {business.phone ? (
               <span className="flex items-center gap-2">
                 <Phone className="h-4 w-4 text-primary" />
@@ -134,7 +137,7 @@ export function BusinessCard({
               </span>
             ) : null}
             {business.website ? (
-              <span className="flex items-center gap-2 truncate">
+              <span className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
                 <ExternalLink className="h-4 w-4 text-primary" />
                 {formatExternalUrl(business.website)}
               </span>
@@ -142,7 +145,7 @@ export function BusinessCard({
           </div>
         ) : null}
         {hasContactPreview && !canViewContacts ? (
-          <div className="flex items-center gap-2 border-t pt-3 text-sm font-bold text-muted-foreground">
+          <div className="flex items-center mt-auto gap-2 border-t border-foreground/10 pt-3 text-sm font-bold text-muted-foreground">
             <Lock className="h-4 w-4 text-primary" />
             {contactLockedLabel}
           </div>

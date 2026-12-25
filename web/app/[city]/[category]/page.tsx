@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { notFound } from "next/navigation";
 
 import { BusinessCard } from "@/components/business-card";
 import { ContactAccessCard } from "@/components/contact-access-card";
-import { ExploreFilters } from "@/components/explore-filters";
+import { SearchLauncher } from "@/components/search-launcher";
 import { ResultsMap } from "@/components/results-map";
 import { SearchResultsTracker } from "@/components/search-results-tracker";
 import { Badge } from "@/components/ui/badge";
@@ -143,48 +143,36 @@ export default async function ExplorePage({
         resultCount={exploreBusinesses.length}
         source="city_category_route"
       />
-      <section className="relative overflow-hidden bg-neutral-950 text-white">
-        <div className="absolute inset-0 bg-[linear-gradient(105deg,rgba(10,12,11,0.96)_0%,rgba(10,12,11,0.78)_55%,rgba(10,12,11,0.45)_100%)]" />
-        <div className="container relative py-9 md:py-12">
-          <div className="flex flex-wrap items-center gap-2 text-sm text-white/65">
-            <Link href="/" className="hover:text-hover-blue">
-              {labels.common.home}
-            </Link>
-            <span>/</span>
-            <span>{localizedCity.name}</span>
-            <span>/</span>
-            <span>{localizedCategory.name}</span>
-          </div>
-          <div className="mt-8 max-w-4xl">
-            <Badge className="border-accent/30 bg-accent/15 text-accent hover:border-hover-blue-border hover:bg-hover-blue hover:text-hover-blue-foreground">
-              {labels.explore.badge}
-            </Badge>
-            <h1 className="mt-4 text-balance text-4xl font-black tracking-normal md:text-6xl">
+      <section className="container pt-4 sm:pt-6">
+        <div className="flex min-w-0 flex-col gap-4 rounded-[1.75rem] bg-[#211529] p-4 text-white sm:p-7 md:flex-row md:items-center md:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-[-0.045em] [overflow-wrap:anywhere] sm:text-4xl lg:text-5xl">
               {labels.explore.title(localizedCategory.name, localizedCity.name)}
             </h1>
-            <p className="mt-4 max-w-2xl text-sm leading-7 text-white/80 md:text-base">
-              {labels.explore.description(localizedCategory.description)}
+            <p className="mt-2 text-sm font-medium text-white/75 [overflow-wrap:anywhere]">
+              {locale === "uk" ? "Знайдено" : "Results"}: {exploreBusinesses.length}
+              {localOnly ? ` · ${labels.search.localOnly}` : null}
             </p>
+          </div>
+          <div className="min-w-0 md:w-[42%] md:max-w-md md:shrink-0">
+            <SearchLauncher
+              tone="filters"
+              cities={filterCities}
+              categories={localizedCategories}
+              defaultCity={city.slug}
+              defaultCategory={category.slug}
+              defaultLocalOnly={localOnly}
+              defaultQuery={query}
+              locale={locale}
+            />
           </div>
         </div>
       </section>
 
-      <section className="relative z-10 -mt-7 mx-auto w-full max-w-[1240px] px-4 sm:px-6">
-        <ExploreFilters
-          cities={filterCities}
-          categories={localizedCategories}
-          currentCity={city.slug}
-          currentCategory={category.slug}
-          currentLocalOnly={localOnly}
-          query={query}
-          locale={locale}
-        />
-      </section>
-
-      <section className="container grid gap-6 pb-10 pt-6 lg:grid-cols-[1fr_400px]">
+      <section className="container grid gap-5 pb-12 pt-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,30%)]">
         <div>
           {exploreBusinesses.length > 0 ? (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 [&>:only-child]:col-span-full">
               {exploreBusinesses.map((business, index) => (
                 <BusinessCard
                   key={business.slug}
@@ -201,7 +189,7 @@ export default async function ExplorePage({
               ))}
             </div>
           ) : (
-            <div className="rounded-lg border bg-card p-8 text-center">
+            <div className="rounded-3xl border bg-card p-8 text-center">
               <h2 className="text-2xl font-bold">{labels.explore.noPlaces}</h2>
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
                 {labels.explore.noPlacesText}
@@ -215,7 +203,7 @@ export default async function ExplorePage({
           )}
         </div>
         <aside className="hidden lg:block">
-          <div className="sticky top-24 overflow-hidden rounded-lg border border-white/70 bg-card shadow-lift dark:border-white/10">
+          <div className="sticky top-24 overflow-hidden rounded-[1.5rem] border border-foreground/10 bg-card shadow-sm">
             <div className="flex items-center justify-between border-b bg-card/95 p-4">
               <div>
                 <p className="text-xs font-black uppercase text-primary">
@@ -242,7 +230,7 @@ export default async function ExplorePage({
                 }}
               />
             ) : (
-              <div className="grid min-h-[520px] place-items-center bg-muted/60 p-6">
+              <div className="grid place-items-center bg-card p-2">
                 <ContactAccessCard
                   className="max-w-sm"
                   locale={locale}

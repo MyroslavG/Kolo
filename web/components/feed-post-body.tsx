@@ -9,15 +9,16 @@ const EXPANDABLE_CHARACTER_COUNT = 260;
 
 type FeedPostBodyProps = {
   body: string;
+  locale: "uk" | "en";
 };
 
-export function FeedPostBody({ body }: FeedPostBodyProps) {
+export function FeedPostBody({ body, locale }: FeedPostBodyProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const isExpandable =
     body.length > EXPANDABLE_CHARACTER_COUNT ||
     body.split(/\r?\n/).length > COLLAPSED_LINE_COUNT;
   const bodyClassName = cn(
-    "whitespace-pre-wrap text-base leading-7",
+    "whitespace-pre-wrap text-base leading-7 [overflow-wrap:anywhere]",
     isExpandable && !isExpanded ? "line-clamp-5" : null,
   );
 
@@ -46,14 +47,13 @@ export function FeedPostBody({ body }: FeedPostBodyProps) {
       onKeyDown={handleKeyDown}
       role="button"
       tabIndex={0}
-      title={body}
     >
       <p className={bodyClassName}>{body}</p>
-      {!isExpanded ? (
-        <span className="mt-1 inline-flex text-sm font-black leading-none text-muted-foreground">
-          ...
-        </span>
-      ) : null}
+      <span className="mt-1 inline-flex text-sm font-bold text-[#654372] dark:text-[#ffd54d]">
+        {isExpanded
+          ? (locale === "uk" ? "Згорнути" : "Show less")
+          : (locale === "uk" ? "Читати далі" : "Read more")}
+      </span>
     </div>
   );
 }

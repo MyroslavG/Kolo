@@ -1,3 +1,4 @@
+import { NavigationLink as Link } from "@/components/navigation-feedback";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import {
@@ -5,17 +6,21 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock3,
-  LockKeyhole,
+  Bookmark,
+  CalendarDays,
+  MessageCircle,
+  BellRing,
+  Plus,
   Sparkles,
   UserRound,
 } from "lucide-react";
 
-import { signInWithGoogle } from "@/app/auth/actions";
+import { SignInPanel } from "@/components/sign-in-panel";
+import { authReturnPath } from "@/lib/auth-return";
 import { BusinessCard } from "@/components/business-card";
 import { DashboardBusinessEditor } from "@/components/dashboard-business-editor";
 import { DashboardProfileEditor } from "@/components/dashboard-profile-editor";
 import { SavedSearchesSection } from "@/components/saved-searches-section";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { categories, cities } from "@/lib/data";
@@ -30,8 +35,8 @@ import type { Business } from "@/lib/types";
 import type { Locale } from "@/lib/i18n";
 
 export const metadata: Metadata = {
-  title: "Dashboard",
-  description: "Track Kolo business registration submissions.",
+  title: "Kolo account",
+  description: "Manage your Kolo profile, saved places, searches and businesses.",
 };
 
 type Registration =
@@ -59,25 +64,20 @@ type OwnerProfile = {
 
 const text = {
   uk: {
-    kicker: "Кабінет",
-    title: "Ваші бізнеси",
-    intro: "Редагуйте інформацію про бізнеси, які ви надіслали на перевірку.",
-    signInTitle: "Увійдіть, щоб побачити заявки",
-    signIn: "Увійти через Google",
-    setup: "Supabase ще не налаштовано.",
-    empty: "Поки немає заявок.",
+    title: "Мої бізнеси",
+    empty: "Додайте бізнес, щоб керувати профілем у Kolo.",
     greeting: "Вітаємо",
-    ownerLabel: "Профіль власника",
+    ownerLabel: "Мій профіль",
     total: "Бізнесів",
     totalShort: "Усього",
     approved: "Опубліковано",
     approvedShort: "Публічні",
     pending: "На перевірці",
     pendingShort: "Перевірка",
-    fallbackName: "Власник бізнесу",
-    savedTitle: "Підписки",
-    savedIntro: "Бізнеси, за якими ви стежите, щоб швидко повернутися до них.",
-    savedEmpty: "Поки що немає бізнесів, за якими ви стежите.",
+    fallbackName: "Учасник Kolo",
+    savedTitle: "Збережені бізнеси",
+    savedIntro: "Профілі, які ви зберегли, щоб швидко знайти контакти.",
+    savedEmpty: "Збережіть бізнес, натиснувши закладку на його картці.",
     koloPointsTitle: "Kolo Points",
     koloPointsIntro:
       "Ви отримуєте 10 Kolo Points, коли людина позначає вашу рекомендацію корисною.",
@@ -88,25 +88,20 @@ const text = {
     helpfulRecommendation: "Корисна рекомендація",
   },
   en: {
-    kicker: "Dashboard",
-    title: "Your businesses",
-    intro: "Edit details for businesses you have submitted for review.",
-    signInTitle: "Sign in to see submissions",
-    signIn: "Sign in with Google",
-    setup: "Supabase is not configured yet.",
-    empty: "No submissions yet.",
+    title: "My businesses",
+    empty: "Add a business to manage its profile on Kolo.",
     greeting: "Welcome",
-    ownerLabel: "Owner profile",
+    ownerLabel: "My profile",
     total: "Businesses",
     totalShort: "Total",
     approved: "Published",
     approvedShort: "Public",
     pending: "Pending",
     pendingShort: "Pending",
-    fallbackName: "Business owner",
-    savedTitle: "Following",
-    savedIntro: "Businesses you follow so you can return to them quickly.",
-    savedEmpty: "You are not following any businesses yet.",
+    fallbackName: "Kolo member",
+    savedTitle: "Saved businesses",
+    savedIntro: "Return to the profiles and contact details you saved.",
+    savedEmpty: "Select the bookmark on a business card to save it here.",
     koloPointsTitle: "Kolo Points",
     koloPointsIntro:
       "Earn 10 Kolo Points whenever someone marks your recommendation as helpful.",
@@ -118,10 +113,20 @@ const text = {
   },
 } satisfies Record<Locale, Record<string, string>>;
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ next?: string; view?: string }>;
+}) {
+  const params = await searchParams;
+  const requestedView = params?.view;
+  const personalView =
+    requestedView === "saved" || requestedView === "searches" || requestedView === "points";
+  const defaultView = !personalView && requestedView !== "business";
   const locale = await getRequestLocale();
   const labels = text[locale];
-  const user = await getCurrentUser();
+  const configured = isSupabaseConfigured();
+  const user = configured ? await getCurrentUser() : null;
   const localizedCategories = localizeCategories(categories, locale);
   const localizedCities = localizeCities(cities, locale);
   let registrations: Registration[] = [];
@@ -140,14 +145,14 @@ export default async function DashboardPage() {
   let koloPointsTotal = 0;
   let errorMessage = "";
 
-  if (isSupabaseConfigured() && user) {
+  if (configured && user) {
     const supabase = await createClient();
     const [
       { data: profileData },
       { data, error },
       savedDirectoryBusinesses,
-      { data: savedSearchRows },
-      { count: koloPointsCount, data: koloPointsRows },
+      savedSearchResult,
+      pointsResult,
     ] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
       supabase
@@ -155,29 +160,33 @@ export default async function DashboardPage() {
         .select("*")
         .eq("owner_id", user.id)
         .order("created_at", { ascending: false }),
-      getSavedDirectoryBusinesses(user.id),
-      supabase
-        .from("saved_searches")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("kolo_points_ledger")
-        .select("id, points, reason, created_at", { count: "exact" })
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(5),
+      requestedView === "saved" || defaultView ? getSavedDirectoryBusinesses(user.id) : [],
+      requestedView === "searches"
+        ? supabase
+            .from("saved_searches")
+            .select("*")
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false })
+        : null,
+      requestedView === "points"
+        ? supabase
+            .from("kolo_points_ledger")
+            .select("id, points, reason, created_at", { count: "exact" })
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false })
+            .limit(5)
+        : null,
     ]);
 
     profile = profileData ?? null;
     registrations = data ?? [];
     savedBusinesses = savedDirectoryBusinesses;
-    savedSearches = savedSearchRows ?? [];
-    koloPointsEntries = koloPointsRows ?? [];
-    koloPointsTotal = (koloPointsCount ?? 0) * 10;
+    savedSearches = savedSearchResult?.data ?? [];
+    koloPointsEntries = pointsResult?.data ?? [];
+    koloPointsTotal = (pointsResult?.count ?? 0) * 10;
     errorMessage = error?.message ?? "";
 
-    if (registrations.length > 0) {
+    if (registrations.length > 0 && !personalView) {
       const { data: businesses } = await supabase
         .from("businesses")
         .select("*")
@@ -257,89 +266,109 @@ export default async function DashboardPage() {
     }
   }
 
-  const ownerProfile = user
-    ? getOwnerProfile(user, profile, labels.fallbackName)
-    : null;
+  const uk = locale === "uk";
+  const view = personalView
+    ? requestedView
+    : requestedView === "business" || registrations.length > 0
+      ? "business"
+      : "saved";
+
+  if (!user || !configured) {
+    const fallback = requestedView === view ? "/dashboard?view=" + view : "/dashboard";
+    return (
+      <SignInPanel
+        locale={locale}
+        next={authReturnPath(params?.next, fallback)}
+        error={configured ? undefined : "setup"}
+      />
+    );
+  }
+
+  const owner = getOwnerProfile(user, profile, labels.fallbackName);
+  const links = [
+    { icon: Bookmark, title: uk ? "Збережені бізнеси" : "Saved businesses", href: "/dashboard?view=saved", key: "saved" },
+    { icon: BellRing, title: uk ? "Мої пошуки" : "Saved searches", href: "/dashboard?view=searches", key: "searches" },
+    { icon: CalendarDays, title: uk ? "Збережені події" : "Saved events", href: "/events?saved=1", key: "events" },
+    { icon: MessageCircle, title: uk ? "Повідомлення" : "Messages", href: "/messages", key: "messages" },
+    { icon: Sparkles, title: "Kolo Points", href: "/dashboard?view=points", key: "points" },
+    { icon: BriefcaseBusiness, title: labels.title, href: "/dashboard?view=business", key: "business" },
+  ];
 
   return (
-    <section className="container py-10 md:py-14">
-      {ownerProfile ? (
-        <DashboardHero
+    <section className="container grid min-w-0 grid-cols-1 gap-5 pb-14 pt-4 sm:pt-6">
+      <DashboardHero labels={labels} locale={locale} owner={owner} />
+      <nav aria-label={uk ? "Мій кабінет" : "My account"} className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        {links.map(({ icon: Icon, title, href, key }) => (
+          <Link
+            key={key}
+            href={href}
+            prefetch={false}
+            aria-current={view === key ? "page" : undefined}
+            className="flex min-h-14 min-w-0 items-center gap-2 rounded-2xl border border-foreground/10 bg-card px-2 text-[0.8125rem] sm:px-3 sm:text-sm font-bold leading-tight transition hover:bg-muted aria-[current=page]:border-transparent aria-[current=page]:bg-[#ffd54d] aria-[current=page]:text-[#211529] sm:justify-center"
+          >
+            <Icon className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
+          </Link>
+        ))}
+      </nav>
+
+      {view === "business" ? (
+        <section className="grid min-w-0 grid-cols-1 gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[clamp(1.5rem,4vw,1.875rem)] font-extrabold tracking-tight">{labels.title}</h2>
+            <Button variant="brand" className="rounded-full" asChild>
+              <Link href="/register"><Plus aria-hidden />{uk ? "Додати бізнес" : "List a business"}</Link>
+            </Button>
+          </div>
+          {errorMessage ? (
+            <EmptyState icon={<ClipboardList />} title={errorMessage} />
+          ) : registrations.length ? (
+            <>
+              <BusinessStats registrations={registrations} labels={labels} />
+              <div className="grid min-w-0 grid-cols-1 gap-6">
+                {registrations.map((registration) => (
+                  <DashboardBusinessEditor
+                    key={registration.id}
+                    registration={registration}
+                    publishedBusiness={publishedBusinessesByRegistrationId.get(
+                      registration.id,
+                    )}
+                    verifiedBusiness={verifiedOwnedBusinessesByRegistrationId.get(
+                      registration.id,
+                    )}
+                    performance={performanceByRegistrationId.get(registration.id)}
+                    monthlySummary={monthlyByRegistrationId.get(registration.id)}
+                    contentItems={contentItemsByRegistrationId.get(registration.id) ?? []}
+                    categories={localizedCategories}
+                    cities={localizedCities}
+                    locale={locale}
+                  />
+                ))}
+              </div>
+            </>
+          ) : (
+            <EmptyState icon={<ClipboardList />} title={labels.empty} />
+          )}
+        </section>
+      ) : view === "points" ? (
+        <KoloPointsSection
+          entries={koloPointsEntries}
           labels={labels}
           locale={locale}
-          owner={ownerProfile}
-          registrations={registrations}
+          total={koloPointsTotal}
+        />
+      ) : view === "searches" ? (
+        <SavedSearchesSection
+          categories={categories}
+          locale={locale}
+          searches={savedSearches}
         />
       ) : (
-        <div className="mb-8 max-w-3xl">
-          <Badge variant="accent">{labels.kicker}</Badge>
-          <h1 className="mt-4 text-4xl font-black tracking-normal md:text-5xl">
-            {labels.title}
-          </h1>
-          <p className="mt-3 text-muted-foreground">{labels.intro}</p>
-        </div>
-      )}
-
-      {!isSupabaseConfigured() ? (
-        <EmptyState icon={<ClipboardList />} title={labels.setup} />
-      ) : !user ? (
-        <Card className="border-white/70 bg-card/95 dark:border-white/10">
-          <CardContent className="grid gap-5 p-8 text-center">
-            <LockKeyhole className="mx-auto h-12 w-12 text-primary" />
-            <h2 className="text-2xl font-black">{labels.signInTitle}</h2>
-            <form action={signInWithGoogle}>
-              <input type="hidden" name="next" value="/dashboard" />
-              <Button type="submit" size="lg">
-                {labels.signIn}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      ) : errorMessage ? (
-        <EmptyState icon={<ClipboardList />} title={errorMessage} />
-      ) : (
-        <div className="grid gap-8">
-          <KoloPointsSection
-            entries={koloPointsEntries}
-            labels={labels}
-            locale={locale}
-            total={koloPointsTotal}
-          />
-          {registrations.length === 0 ? (
-            <EmptyState icon={<ClipboardList />} title={labels.empty} />
-          ) : (
-            <div className="grid gap-4">
-              {registrations.map((registration) => (
-                <DashboardBusinessEditor
-                  key={registration.id}
-                  registration={registration}
-                  publishedBusiness={publishedBusinessesByRegistrationId.get(
-                    registration.id,
-                  )}
-                  verifiedBusiness={verifiedOwnedBusinessesByRegistrationId.get(
-                    registration.id,
-                  )}
-                  performance={performanceByRegistrationId.get(registration.id)}
-                  monthlySummary={monthlyByRegistrationId.get(registration.id)}
-                  contentItems={contentItemsByRegistrationId.get(registration.id) ?? []}
-                  categories={localizedCategories}
-                  cities={localizedCities}
-                  locale={locale}
-                />
-              ))}
-            </div>
-          )}
-          <SavedBusinessesSection
-            businesses={localizeBusinesses(savedBusinesses, locale)}
-            labels={labels}
-            locale={locale}
-          />
-          <SavedSearchesSection
-            categories={categories}
-            locale={locale}
-            searches={savedSearches}
-          />
-        </div>
+        <SavedBusinessesSection
+          businesses={localizeBusinesses(savedBusinesses, locale)}
+          labels={labels}
+          locale={locale}
+        />
       )}
     </section>
   );
@@ -357,11 +386,11 @@ function KoloPointsSection({
   total: number;
 }) {
   return (
-    <section className="grid gap-4">
+    <section className="grid min-w-0 grid-cols-1 gap-4">
       <div>
         <div className="flex items-center gap-2">
           <Sparkles className="h-5 w-5 text-primary" />
-          <h2 className="text-2xl font-black tracking-normal">
+          <h2 className="text-3xl font-extrabold tracking-[-0.04em]">
             {labels.koloPointsTitle}
           </h2>
         </div>
@@ -369,13 +398,13 @@ function KoloPointsSection({
           {labels.koloPointsIntro}
         </p>
       </div>
-      <Card className="border-primary/20 bg-primary/[0.045] shadow-sm">
+      <Card className="rounded-3xl border-0 bg-[#f1ebf6] shadow-none dark:bg-[#33243f]">
         <CardContent className="grid gap-5 p-5 md:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] md:items-center md:p-6">
           <div>
             <p className="text-sm font-bold text-muted-foreground">
               {labels.koloPointsBalance}
             </p>
-            <p className="mt-1 text-5xl font-black tracking-tight text-primary">
+            <p className="mt-1 text-5xl font-extrabold tracking-tight text-foreground">
               {total}
             </p>
           </div>
@@ -384,7 +413,7 @@ function KoloPointsSection({
             {entries.length ? (
               entries.map((entry) => (
                 <div
-                  className="flex items-center justify-between gap-3 rounded-md border bg-background px-3 py-2 text-sm"
+                  className="flex items-center justify-between gap-3 flex-wrap rounded-2xl bg-card px-4 py-3 text-sm"
                   key={entry.id}
                 >
                   <span className="font-bold">{labels.helpfulRecommendation}</span>
@@ -421,9 +450,9 @@ function SavedBusinessesSection({
   locale: Locale;
 }) {
   return (
-    <section className="grid gap-4">
+    <section className="grid min-w-0 grid-cols-1 gap-4">
       <div>
-        <h2 className="text-2xl font-black tracking-normal">
+        <h2 className="text-3xl font-extrabold tracking-[-0.04em]">
           {labels.savedTitle}
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
@@ -431,7 +460,7 @@ function SavedBusinessesSection({
         </p>
       </div>
       {businesses.length > 0 ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {businesses.map((business) => (
             <BusinessCard
               business={business}
@@ -442,9 +471,12 @@ function SavedBusinessesSection({
           ))}
         </div>
       ) : (
-        <Card className="border-dashed bg-card/70">
-          <CardContent className="p-6 text-sm font-semibold text-muted-foreground">
+        <Card className="rounded-3xl border-foreground/10 bg-card">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 p-6 text-sm font-semibold text-muted-foreground">
             {labels.savedEmpty}
+            <Button asChild variant="brand">
+              <Link href="/search">{locale === "uk" ? "Знайти бізнес" : "Find a business"}</Link>
+            </Button>
           </CardContent>
         </Card>
       )}
@@ -486,11 +518,41 @@ function DashboardHero({
   labels,
   locale,
   owner,
-  registrations,
 }: {
   labels: Record<string, string>;
   locale: Locale;
   owner: OwnerProfile;
+}) {
+  return (
+    <header className="flex min-w-0 flex-col gap-5 rounded-[1.75rem] bg-[#211529] p-5 text-white sm:flex-row sm:items-center sm:justify-between sm:p-8">
+      <div className="flex min-w-0 items-center gap-4">
+        <UserAvatar owner={owner} />
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-[#ffd54d]">{labels.ownerLabel}</p>
+          <h1 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.04em] [overflow-wrap:anywhere] md:text-4xl">
+            {owner.name}
+          </h1>
+          <p className="mt-1 text-sm text-white/75 [overflow-wrap:anywhere]">
+            {owner.contactEmail || owner.googleEmail}
+          </p>
+        </div>
+      </div>
+      <DashboardProfileEditor
+        avatarUrl={owner.avatarUrl}
+        contactEmail={owner.contactEmail}
+        googleEmail={owner.googleEmail}
+        locale={locale}
+        name={owner.name}
+      />
+    </header>
+  );
+}
+
+function BusinessStats({
+  labels,
+  registrations,
+}: {
+  labels: Record<string, string>;
   registrations: Registration[];
 }) {
   const approvedCount = registrations.filter(
@@ -499,63 +561,27 @@ function DashboardHero({
   const pendingCount = registrations.filter(
     (registration) => registration.status === "pending",
   ).length;
-  const contactEmailLabel =
-    locale === "uk" ? "Контактний email" : "Contact email";
 
   return (
-    <div className="mb-8 overflow-hidden rounded-lg border bg-card shadow-sm">
-      <div className="relative bg-[linear-gradient(135deg,hsl(var(--primary)/0.12),hsl(var(--accent)/0.16)_45%,hsl(var(--background)))] p-5 md:p-7">
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,transparent_0,transparent_39px,hsl(var(--foreground)/0.045)_40px),linear-gradient(0deg,transparent_0,transparent_39px,hsl(var(--foreground)/0.045)_40px)] bg-[size:40px_40px]" />
-        <div className="relative grid gap-5 lg:grid-cols-[1fr_auto] lg:items-end">
-          <div className="flex items-start gap-4">
-            <UserAvatar owner={owner} />
-            <div>
-              <Badge variant="accent">{labels.ownerLabel}</Badge>
-              <h1 className="mt-3 text-4xl font-black tracking-normal md:text-5xl">
-                {labels.greeting}, {owner.name}
-              </h1>
-              <p className="mt-2 text-sm text-muted-foreground">
-                <span className="font-semibold text-foreground">
-                  {contactEmailLabel}:
-                </span>{" "}
-                {owner.contactEmail || owner.googleEmail}
-              </p>
-              <p className="mt-3 max-w-2xl text-muted-foreground">
-                {labels.intro}
-              </p>
-              <div className="mt-4">
-                <DashboardProfileEditor
-                  avatarUrl={owner.avatarUrl}
-                  contactEmail={owner.contactEmail}
-                  googleEmail={owner.googleEmail}
-                  locale={locale}
-                  name={owner.name}
-                />
-              </div>
-            </div>
-          </div>
-          <div className="grid gap-2 sm:min-w-96 sm:grid-cols-3">
-            <StatCard
-              icon={<BriefcaseBusiness />}
-              label={labels.total}
-              shortLabel={labels.totalShort}
-              value={registrations.length}
-            />
-            <StatCard
-              icon={<CheckCircle2 />}
-              label={labels.approved}
-              shortLabel={labels.approvedShort}
-              value={approvedCount}
-            />
-            <StatCard
-              icon={<Clock3 />}
-              label={labels.pending}
-              shortLabel={labels.pendingShort}
-              value={pendingCount}
-            />
-          </div>
-        </div>
-      </div>
+    <div className="grid min-w-0 grid-cols-3 gap-2 sm:gap-4">
+      <StatCard
+        icon={<BriefcaseBusiness />}
+        label={labels.total}
+        shortLabel={labels.totalShort}
+        value={registrations.length}
+      />
+      <StatCard
+        icon={<CheckCircle2 />}
+        label={labels.approved}
+        shortLabel={labels.approvedShort}
+        value={approvedCount}
+      />
+      <StatCard
+        icon={<Clock3 />}
+        label={labels.pending}
+        shortLabel={labels.pendingShort}
+        value={pendingCount}
+      />
     </div>
   );
 }
@@ -570,7 +596,7 @@ function UserAvatar({ owner }: { owner: OwnerProfile }) {
 
   return (
     <span
-      className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-primary/10 bg-cover bg-center text-lg font-black text-primary ring-1 ring-primary/15"
+      className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-[#ffd54d] bg-cover bg-center text-lg font-extrabold text-[#211529] sm:size-20 sm:text-2xl"
       style={
         owner.avatarUrl
           ? { backgroundImage: `url(${JSON.stringify(owner.avatarUrl)})` }
@@ -594,13 +620,13 @@ function StatCard({
   value: number;
 }) {
   return (
-    <div className="grid grid-cols-[auto_1fr] items-center gap-3 rounded-lg border bg-background/80 p-3 shadow-sm sm:block">
-      <div className="grid h-8 w-8 place-items-center rounded-md bg-primary/10 text-primary [&_svg]:h-4 [&_svg]:w-4 sm:mb-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-2xl bg-[#f1ebf6] p-3 text-[#211529] dark:bg-[#33243f] dark:text-white sm:gap-4 sm:p-5">
+      <div className="hidden size-10 shrink-0 place-items-center rounded-full bg-[#ffd54d] text-[#211529] sm:grid [&_svg]:size-5">
         {icon}
       </div>
       <div className="min-w-0">
-        <p className="text-2xl font-black leading-none">{value}</p>
-        <p className="mt-1 text-[11px] font-bold uppercase leading-4 text-muted-foreground">
+        <p className="text-3xl font-extrabold tracking-tight leading-none">{value}</p>
+        <p className="mt-1 text-xs font-semibold leading-4 text-current/75 [overflow-wrap:anywhere]">
           <span className="sm:hidden">{shortLabel}</span>
           <span className="hidden sm:inline">{label}</span>
         </p>
@@ -617,9 +643,9 @@ function EmptyState({
   title: string;
 }) {
   return (
-    <div className="grid min-h-64 place-items-center rounded-lg border bg-card p-8 text-center">
+    <div className="grid min-h-52 place-items-center rounded-3xl border border-foreground/10 bg-card p-6 text-center [overflow-wrap:anywhere]">
       <div>
-        <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-md bg-primary/10 text-primary [&_svg]:h-6 [&_svg]:w-6">
+        <div className="mx-auto mb-4 grid size-12 place-items-center rounded-full bg-[#ffd54d] text-[#211529] [&_svg]:h-6 [&_svg]:w-6">
           {icon}
         </div>
         <p className="text-lg font-bold">{title}</p>

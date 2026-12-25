@@ -66,11 +66,11 @@ export function BusinessKeywordInput({
   return (
     <div className="grid gap-2">
       <input name={name} type="hidden" value={submittedValue} />
-      <div className="min-h-11 rounded-md border border-input bg-background/85 px-3 py-2 shadow-sm transition focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-ring/25">
+      <div className="min-h-11 rounded-xl border border-input bg-background/85 px-3 py-2 shadow-sm transition focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-ring/25">
         <div className="flex flex-wrap gap-2">
           {keywords.map((keyword) => (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border bg-muted px-3 py-1 text-xs font-bold text-foreground"
+              className="inline-flex max-w-full items-center gap-1.5 rounded-full [overflow-wrap:anywhere] border bg-muted px-3 py-1 text-xs font-bold text-foreground"
               key={keyword}
             >
               {keyword}
@@ -85,7 +85,7 @@ export function BusinessKeywordInput({
             </span>
           ))}
           <input
-            className="min-h-7 min-w-[180px] flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="min-h-7 min-w-0 basis-40 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             id={id}
             onBlur={addDraft}
             onChange={(event) => setDraft(event.target.value)}
@@ -98,7 +98,7 @@ export function BusinessKeywordInput({
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted-foreground">
-        <span>{helper}</span>
+        <span>{BUSINESS_KEYWORD_MIN_COUNT}–{BUSINESS_KEYWORD_MAX_COUNT} · {helper}</span>
         <span>
           {parseBusinessKeywords(submittedValue).length}/
           {BUSINESS_KEYWORD_MAX_COUNT}
@@ -113,9 +113,7 @@ export function BusinessKeywordInput({
           {addLabel}
         </button>
       ) : null}
-      <p className="text-xs text-muted-foreground">
-        {BUSINESS_KEYWORD_MIN_COUNT}-{BUSINESS_KEYWORD_MAX_COUNT}
-      </p>
+
     </div>
   );
 }
