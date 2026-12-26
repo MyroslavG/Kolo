@@ -59,7 +59,7 @@ type HomeCategoriesProps = {
 export function HomeCategories({ categories, locale }: HomeCategoriesProps) {
   const uk = locale === "uk";
   return (
-    <section className="container py-10 md:py-16">
+    <section className="container pb-10 pt-6 md:py-16">
       <div className="mb-6 flex items-center justify-between gap-3">
         <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
           {uk ? "Категорії" : "Categories"}
