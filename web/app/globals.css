@@ -108,6 +108,11 @@
   }
 }
 
+.directory-hero {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
 @media (max-height: 38rem) {
   .directory-hero {
     padding-block: 5rem;
@@ -136,5 +141,20 @@
   .directory-hero p,
   .directory-search {
     margin-top: 1rem;
+  }
+}
+
+/* Reveal the first category row while keeping the search group at its full-screen position. */
+@media (max-width: 47.99rem) and (min-height: 28.01rem) {
+  .directory-hero {
+    --category-preview: clamp(8rem, 20svh, 11rem);
+    min-height: calc(100svh - var(--category-preview));
+    padding-block: max(5rem, calc(2rem + var(--category-preview) - 10svh)) 0;
+  }
+
+  @media (max-height: 38rem) {
+    .directory-hero {
+      padding-top: var(--category-preview);
+    }
   }
 }
