@@ -219,7 +219,7 @@ export function SearchPanel({
               onChange={(event) => setQuery(event.target.value)}
               className="h-11 min-w-0 border-0 bg-transparent p-0 text-base font-medium shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
               placeholder={
-                uk ? "Що вам потрібно?" : "What do you need?"
+                uk ? "Що ви шукаєте?" : "What do you need?"
               }
             />
             {query ? (
