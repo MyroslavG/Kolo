@@ -32,7 +32,7 @@ export type LocationCoordinates = {
 };
 
 const cityNameAliases: Record<string, string[]> = {
-  ottawa: ["оттава"],
+  ottawa: ["оттава", "оттаві", "оттаве", "отава", "отаві", "отаве", "ottawi", "ottavi", "otava"],
   gatineau: ["гатіно", "гатино"],
   toronto: ["торонто"],
   montreal: ["монреаль"],
@@ -58,13 +58,43 @@ const cityNameAliases: Record<string, string[]> = {
 
 const knownLocations: KnownLocation[] = [
   {
+    label: "Barrhaven",
+    names: ["barrhaven", "barrhaven on"],
+    coordinates: { latitude: 45.2697, longitude: -75.741 },
+  },
+  {
+    label: "Nepean",
+    names: ["nepean", "nepean on"],
+    coordinates: { latitude: 45.3349, longitude: -75.7241 },
+  },
+  {
+    label: "Kanata",
+    names: ["kanata", "kanata on"],
+    coordinates: { latitude: 45.3088, longitude: -75.8987 },
+  },
+  {
+    label: "Victoria",
+    names: ["victoria", "victoria bc"],
+    coordinates: { latitude: 48.4284, longitude: -123.3656 },
+  },
+  {
+    label: "Regina",
+    names: ["regina", "regina sk"],
+    coordinates: { latitude: 50.4452, longitude: -104.6189 },
+  },
+  {
+    label: "Windsor",
+    names: ["windsor", "windsor on"],
+    coordinates: { latitude: 42.3149, longitude: -83.0364 },
+  },
+  {
     label: "Manotick",
     names: ["manotick", "manitouk", "manotik"],
     coordinates: { latitude: 45.2262, longitude: -75.681 },
   },
   {
     label: "Stittsville",
-    names: ["stittsville", "kanata", "barrhaven", "nepean"],
+    names: ["stittsville"],
     coordinates: { latitude: 45.2573, longitude: -75.9153 },
   },
   {
@@ -117,7 +147,7 @@ const knownLocations: KnownLocation[] = [
   },
   {
     label: "London",
-    names: ["london", "windsor"],
+    names: ["london", "london on", "london ontario", "лондоні", "лондон"],
     coordinates: { latitude: 42.9849, longitude: -81.2453 },
   },
   {
@@ -132,7 +162,7 @@ const knownLocations: KnownLocation[] = [
   },
   {
     label: "Burnaby",
-    names: ["burnaby", "surrey", "richmond", "victoria"],
+    names: ["burnaby", "surrey", "richmond"],
     coordinates: { latitude: 49.2827, longitude: -123.1207 },
   },
   {
@@ -147,7 +177,7 @@ const knownLocations: KnownLocation[] = [
   },
   {
     label: "Saskatoon",
-    names: ["saskatoon", "regina"],
+    names: ["saskatoon"],
     coordinates: { latitude: 52.1579, longitude: -106.6702 },
   },
   {
@@ -263,19 +293,22 @@ export function splitDirectoryQuery(cities: City[], input: string): {
     }
   }
 
-  // Check longer names first (e.g. Québec City, St. John's NL).
+  // Match whole place names, including an explicit location inside a sentence.
+  const preposition = /^(?:in|near|around|у|в|біля|поблизу|v|u)$/iu;
   for (let n = Math.min(4, words.length); n > 0; n--) {
-    const suffix = locations.get(normalizeLocationInput(words.slice(-n).join(" ")));
-    if (suffix) {
-      const term = words.slice(0, -n).join(" ")
-        .replace(/\s*[,;:–—-]$/, "")
-        .replace(/(?:^|\s)(?:in my city|in my area|у моєму місті|в моєму місті)$/iu, "")
-        .replace(/(?:^|\s)(?:in|near|у|в|біля)$/iu, "");
-      return { query: term.replace(/\s*[,;:–—-]$/, ""), location: suffix };
-    }
-    const prefix = locations.get(normalizeLocationInput(words.slice(0, n).join(" ")));
-    if (prefix) {
-      return { query: words.slice(n).join(" ").replace(/^[-–—,:] +/, ""), location: prefix };
+    for (let i = words.length - n; i >= 0; i--) {
+      const before = words[i - 1] ?? "";
+      const marker = preposition.test(before);
+      if (i && i + n < words.length && !marker) continue;
+      // Punctuation normalization must not swallow a service emoji beside the city.
+      if (!normalizeLocationInput(words[i]) || !normalizeLocationInput(words[i + n - 1])) continue;
+      const name = normalizeLocationInput(words.slice(i, i + n).join(" "));
+      const location = locations.get(name);
+      if (!location) continue;
+      const left = words.slice(0, marker ? i - 1 : i).join(" ").replace(/\s*[,;:–—-]$/, "");
+      if (/(?:^|\s)(?:not|except|excluding|не|крім|окрім)$/iu.test(left)) continue;
+      const right = words.slice(i + n).join(" ").replace(/^[-–—,:] +/, "");
+      return { query: [left, right].filter(Boolean).join(" "), location };
     }
   }
   return { query, location: undefined };

@@ -9,7 +9,8 @@ import {
 import { rankBusinesses } from "@/lib/business-ranking";
 import { getSearchIntentWithQueryRules } from "@/lib/search-query-rules";
 import type { SearchIntent } from "@/lib/search-aliases";
-import { listingFacts, selectListings, type DirectoryIntent } from "@/lib/directory-ai";
+import { confirmsRequirements, containsTerm, listingFacts, listingQuery, relevantExcerpts, requestedRequirements, supportsProvider } from "@/lib/directory-excerpts";
+import { redact, selectListings, type DirectoryIntent } from "@/lib/directory-ai";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
@@ -125,7 +126,7 @@ export async function searchDirectory({
   const hasContentSearch = Boolean(query?.trim());
   const searchIntent = await getSearchIntentWithQueryRules(query);
   if (intent) {
-    searchIntent.expandedTerms = [...new Set([...searchIntent.expandedTerms, intent.need, ...intent.terms])];
+    searchIntent.expandedTerms = [...new Set([...searchIntent.expandedTerms, ...intent.focus, intent.need, ...intent.terms])];
     searchIntent.inferredCategorySlugs = [...new Set([...searchIntent.inferredCategorySlugs, ...intent.categories])];
   }
   const selectedCity = citySlug ? cities.find((city) => city.slug === citySlug) : undefined;
@@ -141,52 +142,36 @@ export async function searchDirectory({
       searchIntent,
     }),
   ]);
-  const filteredBusinesses = directoryBusinesses
-    .map((business) => {
-      if (!coordinates || business.servesAllCanada) {
-        return business;
+  // A local business can also serve customers nationwide. Only mark listings
+  // that needed nationwide coverage to get past this search's location filter.
+  const hasPlace = Boolean(citySlug || coordinates || placeLabel);
+  const locationPriority = (business: Business) =>
+    Number(Boolean(hasPlace ? business.nationwideFallback : business.servesAllCanada));
+  const filteredBusinesses = directoryBusinesses.flatMap((business): Business[] => {
+    if (categorySlug && business.categorySlug !== categorySlug) return [];
+    if (!hasPlace) {
+      return localOnly && business.servesAllCanada ? [] : [business];
+    }
+
+    const samePlace = Boolean(placeLabel && normalizeLocationInput(business.city) === normalizeLocationInput(placeLabel));
+    if (coordinates) {
+      const location = resolveLocationCoordinates(cities, business.city || business.neighborhood);
+      const distance = samePlace ? 0 : location
+        ? Math.round(getDistanceInKm(coordinates, location.coordinates))
+        : undefined;
+      if (distance !== undefined && distance <= radiusInKm) {
+        return [{ ...business, distanceInKm: distance }];
       }
+    } else if (citySlug ? business.citySlug === citySlug : samePlace) {
+      return [business];
+    }
 
-      const businessLocation = resolveLocationCoordinates(
-        cities,
-        business.city || business.neighborhood,
-      );
-
-      if (placeLabel && normalizeLocationInput(business.city) === normalizeLocationInput(placeLabel)) {
-        return { ...business, distanceInKm: 0 };
-      }
-      if (!businessLocation) {
-        return business;
-      }
-
-      return {
-        ...business,
-        distanceInKm: Math.round(
-          getDistanceInKm(coordinates, businessLocation.coordinates),
-        ),
-      };
-    })
-    .filter((business) => {
-      const matchesCity =
-        citySlug && !coordinates
-          ? business.citySlug === citySlug ||
-            (!localOnly && business.servesAllCanada)
-          : true;
-      const matchesCategory = categorySlug
-        ? business.categorySlug === categorySlug
-        : true;
-      const matchesDistance =
-        (!localOnly && business.servesAllCanada) ||
-        !coordinates ||
-        (typeof business.distanceInKm === "number" && business.distanceInKm <= radiusInKm);
-      const matchesOnline = !localOnly || !business.servesAllCanada;
-
-      return matchesCity && matchesCategory && matchesDistance && matchesOnline;
-    });
+    return !localOnly && business.servesAllCanada ? [{ ...business, nationwideFallback: true }] : [];
+  });
   if (!searchIntent.normalizedQuery) {
     return {
       businesses: rankBusinesses(filteredBusinesses, { citySlug, categorySlug }).map(stripListingSignals),
-      evidence: null,
+      suggestions: [] as Business[],
     };
   }
 
@@ -196,17 +181,21 @@ export async function searchDirectory({
   const terms = [...new Set(searchIntent.expandedTerms.map(normalizeLocationInput))]
     .filter((term) => term.length >= 2).slice(0, 48);
   const inferred = new Set(searchIntent.inferredCategorySlugs);
+  const relevance = intent ? listingQuery(query ?? "", intent) : null;
   const candidates = filteredBusinesses.flatMap((business) => {
     const row = byId.get(business.id);
     const exact = normalizeLocationInput(business.name) === normalizeLocationInput(query ?? "");
-    const facts = " " + normalizeLocationInput([...listingFacts(business), business.keywords].join(" ")) + " ";
-    const service = terms.some((term) => facts.includes(" " + term + " "));
+    const facts = listingFacts(business).map(normalizeLocationInput);
+    const specific = relevance && facts.some(fact => containsTerm(fact, relevance.focus));
+    const related = relevance && facts.some(fact => supportsProvider(fact, relevance.providers));
+    const service = [...facts, normalizeLocationInput(business.keywords ?? "")]
+      .some(fact => containsTerm(fact, terms));
     const category = inferred.has(business.categorySlug);
     // A weak partial SQL match alone is unreliable for conversational searches.
-    if (!service && !category && !exact && (!row || terms.length > 1 && row.match_reason !== "name")) return [];
-    const title = " " + normalizeLocationInput(business.name) + " ";
-    const nameMatch = terms.some((term) => title.includes(" " + term + " "));
-    const strength = exact ? 5 : nameMatch ? 4 : service ? 3 : category ? 2 : 1;
+    if (!specific && !related && !service && !category && !exact && (!row || terms.length > 1 && row.match_reason !== "name")) return [];
+    const nameMatch = containsTerm(normalizeLocationInput(business.name), terms);
+    // A specific service in a late listing must survive the 30-profile shortlist.
+    const strength = exact ? 7 : specific ? 6 : nameMatch ? 5 : service ? 4 : related ? 3 : category ? 2 : 1;
     const score = row?.relevance_score ?? 0;
     const reason = row?.match_reason ?? (exact ? "name" : category ? "category" : "description");
     const listing = { ...business, searchMatch: { reason, score } };
@@ -214,12 +203,13 @@ export async function searchDirectory({
   });
   candidates.sort((a, b) =>
     b.strength - a.strength ||
-    Number(Boolean(a.listing.servesAllCanada)) - Number(Boolean(b.listing.servesAllCanada)) ||
+    locationPriority(a.listing) - locationPriority(b.listing) ||
     (a.listing.distanceInKm ?? Infinity) - (b.listing.distanceInKm ?? Infinity) ||
     b.score - a.score,
   );
   const ordered = candidates.map(({ listing }) => listing);
-  if (intent) {
+  let askOnly = false;
+  if (intent && relevance) {
     // Give the model room to find a service described in different words.
     const retrieved = new Set(ordered.map((business) => business.id));
     const shortlist: Business[] = ordered.slice(0, 30);
@@ -227,15 +217,53 @@ export async function searchDirectory({
       if (shortlist.length >= 30) break;
       if (!retrieved.has(business.id)) shortlist.push(business);
     }
-    const selected = await selectListings(query ?? "", shortlist);
+    const selected = await selectListings(query ?? "", shortlist, relevance, hasPlace);
     if (selected !== null) {
-      return {
-        businesses: selected.map(({ business }) => stripListingSignals(business)),
-        evidence: selected[0]?.evidence ?? null,
-      };
+      const matches: Business[] = [];
+      const suggestions: Business[] = [];
+      for (const { business, evidence, kind } of selected) {
+        const card = stripListingSignals(business);
+        card.searchMatch = { ...(card.searchMatch ?? { reason: "description", score: 0 }), evidence };
+        (kind === "direct" ? matches : suggestions).push(card);
+      }
+      if (matches.length || suggestions.length) return { businesses: matches, suggestions };
+      // Never promote an empty model selection to direct matches. A public
+      // provider phrase can still support a contact for an unverified detail.
+      askOnly = true;
     }
   }
-  return { businesses: ordered.map(stripListingSignals), evidence: null };
+
+  // During a timeout, only show direct results when public text supports
+  // the request. Keep a few related providers as contacts for unverified details.
+  const requirements = requestedRequirements(query ?? "");
+  const positives = relevance?.focus.length ? relevance.focus : relevance?.terms ?? terms;
+  const lexical = relevance ?? { focus: [], terms, providers: [] };
+  const matches: Business[] = [];
+  const suggestions: Business[] = [];
+  for (const business of ordered) {
+    const facts = relevantExcerpts(business, lexical, redact);
+    const evidence = !askOnly && facts.find(text => containsTerm(normalizeLocationInput(text), positives)
+      && confirmsRequirements(text, requirements));
+    const canAsk = !business.nationwideFallback &&
+      (business.ownerId || business.phone || business.website || business.instagram);
+    const lead = !evidence && canAsk
+      ? facts.find(text => {
+          const normalized = normalizeLocationInput(text);
+          if (normalized === normalizeLocationInput(business.category)) return false;
+          // With no model response, only a close service term can justify a lead.
+          // For a valid empty response respect the provider list, including [].
+          if (relevance) return supportsProvider(normalized, relevance.providers);
+          return requirements.length > 0 && containsTerm(normalized, terms);
+        })
+      : undefined;
+    if (!evidence && !lead) continue;
+    const card = stripListingSignals(business);
+    card.searchMatch = { ...(card.searchMatch ?? { reason: "description", score: 0 }), evidence: evidence || lead };
+    if (evidence) matches.push(card);
+    else if (suggestions.length < 3) suggestions.push(card);
+    if (askOnly && suggestions.length === 3) break;
+  }
+  return { businesses: matches, suggestions: matches.length ? [] : suggestions };
 }
 
 async function fetchSearchRelevanceMatches({

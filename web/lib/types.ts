@@ -77,9 +77,11 @@ export type Business = {
   tags: string[];
   contentItems?: BusinessContentItem[];
   distanceInKm?: number;
+  nationwideFallback?: boolean;
   isSaved?: boolean;
   followerCount?: number;
   searchMatch?: {
+    evidence?: string;
     reason: "name" | "keyword" | "content" | "category" | "description" | "typo" | "match";
     score: number;
   };

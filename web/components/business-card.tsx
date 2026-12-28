@@ -45,6 +45,7 @@ export function BusinessCard({
       : "Sign in to view contact details";
   const followerCount = business.followerCount ?? 0;
   const followerLabel = getFollowerLabel(followerCount, locale);
+  const evidence = business.searchMatch?.evidence;
   const descriptionPreview = truncateText(business.description, 150);
   const businessHref = searchTracking
     ? `/business/${business.slug}?${new URLSearchParams({
@@ -121,12 +122,18 @@ export function BusinessCard({
               </span>
             ) : null}
           </p>
-          <p
-            className="mt-3 line-clamp-2 text-sm leading-6 [overflow-wrap:anywhere] text-muted-foreground"
-            title={business.description}
-          >
-            {descriptionPreview}
-          </p>
+          {evidence ? (
+            <p className="mt-3 text-sm leading-6 [overflow-wrap:anywhere]">
+              <span className="font-bold">{locale === "uk" ? "З профілю" : "From the listing"}</span> «{evidence}»
+            </p>
+          ) : (
+            <p
+              className="mt-3 line-clamp-2 text-sm leading-6 [overflow-wrap:anywhere] text-muted-foreground"
+              title={business.description}
+            >
+              {descriptionPreview}
+            </p>
+          )}
         </div>
         {hasContactPreview && canViewContacts ? (
           <div className="grid mt-auto gap-2 border-t border-foreground/10 pt-3 text-sm text-muted-foreground">
