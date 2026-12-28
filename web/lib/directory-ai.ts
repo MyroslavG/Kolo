@@ -25,7 +25,7 @@ function schema(properties: Record<string, Field>) {
 const usage = new Map<string, { until: number; requests: number }>();
 
 async function canUseAssistant() {
-  if (!process.env.OPENAI_API_KEY || process.env.KOLO_SEARCH_AI === "off") return false;
+  if (!process.env.GEMINI_API_KEY?.trim() || process.env.KOLO_SEARCH_AI === "off") return false;
   const requestHeaders = await headers();
   if (requestHeaders.get("next-router-prefetch") || requestHeaders.get("purpose") === "prefetch") return false;
   const client = requestHeaders.get("x-real-ip") || "local";
@@ -49,23 +49,26 @@ function redact(text: string) {
 }
 
 async function ask(name: string, instructions: string, input: object, shape: object) {
-  const token = process.env.OPENAI_API_KEY;
+  const token = process.env.GEMINI_API_KEY?.trim();
   if (!token || process.env.KOLO_SEARCH_AI === "off") return null;
   try {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    const model = process.env.KOLO_SEARCH_MODEL?.trim() || "gemini-3.1-flash-lite";
+    const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
+      encodeURIComponent(model) + ":generateContent";
+    const response = await fetch(url, {
       method: "POST",
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      headers: { "x-goog-api-key": token, "Content-Type": "application/json" },
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.timeout(7000),
       body: JSON.stringify({
-        model: process.env.KOLO_SEARCH_MODEL || "gpt-4.1-mini",
-        store: false,
-        messages: [
-          { role: "system", content: instructions },
-          { role: "user", content: JSON.stringify(input) },
-        ],
-        response_format: { type: "json_schema", json_schema: { name, strict: true, schema: shape } },
-        max_completion_tokens: 900,
+        systemInstruction: { parts: [{ text: instructions }] },
+        contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseJsonSchema: shape,
+          maxOutputTokens: 1600,
+        },
       }),
     });
     if (!response.ok) {
@@ -73,7 +76,13 @@ async function ask(name: string, instructions: string, input: object, shape: obj
       return null;
     }
     const json = await response.json();
-    const value = JSON.parse(json.choices[0].message.content);
+    const candidate = json.candidates?.[0];
+    if (candidate?.finishReason !== "STOP" || !Array.isArray(candidate.content?.parts)) return null;
+    const content = candidate.content.parts
+      .filter((part: { thought?: boolean }) => !part.thought)
+      .map((part: { text?: string }) => part.text)
+      .join("");
+    const value = JSON.parse(content);
     return value && typeof value === "object" ? value : null;
   } catch {
     console.warn("[directory-ai]", name, "unavailable");
