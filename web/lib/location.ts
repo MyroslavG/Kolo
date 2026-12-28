@@ -1,3 +1,4 @@
+import { isInOttawa } from "../../shared/ottawa-location";
 import type { City } from "@/lib/types";
 
 export type Coordinates = {
@@ -327,7 +328,9 @@ function matchesName(input: string, name: string) {
 // Avoid assigning a distant directory hub to somebody in an unlisted town.
 export function nearbyCityLabel(cities: City[], point: Coordinates) {
   if (!Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)) return "";
-  const city = getNearestCity(cities, point);
+  const ottawa = cities.find(city => city.slug === "ottawa");
+  if (ottawa && isInOttawa(point)) return ottawa.name;
+  const city = getNearestCity(cities.filter(city => city.slug !== "ottawa"), point);
   let distance = city ? getDistanceInKm(city.coordinates, point) : Infinity;
   let label = city?.name ?? "";
   for (const area of knownLocations) {

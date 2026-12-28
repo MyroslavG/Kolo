@@ -3,6 +3,8 @@ import "server-only";
 import { interpretVisit, referenceDay, type VisitPlan } from "@/lib/local-discovery";
 
 import { headers } from "next/headers";
+import { createHash } from "node:crypto";
+import { unstable_cache } from "next/cache";
 
 import { confirmsRequirements, requestedRequirements, relevantExcerpts, supportsProvider, containsTerm, type ListingQuery } from "@/lib/directory-excerpts";
 import { normalizeLocationInput } from "@/lib/location";
@@ -58,40 +60,55 @@ export function directoryModelUrl() {
     encodeURIComponent(model) + ":generateContent";
 }
 
-async function ask(name: string, instructions: string, input: object, shape: object) {
+const pendingDecisions = new Map<string, Promise<Record<string, unknown>>>();
+
+async function ask(name: string, instructions: string, input: object, shape: ReturnType<typeof schema>) {
   const token = process.env.GEMINI_API_KEY?.trim();
   if (!token || process.env.KOLO_SEARCH_AI === "off") return null;
-  try {
-    const url = directoryModelUrl();
+  const url = directoryModelUrl();
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: instructions }] },
+    contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+    generationConfig: {
+      responseMimeType: "application/json",
+      responseJsonSchema: shape,
+      temperature: 0,
+      maxOutputTokens: 1600,
+    },
+  });
+  // Only share the model decision. Cards, saved state, and contact access
+  // are assembled for the current visitor. A changed excerpt creates a new key.
+  const key = createHash("sha256").update(url).update(body).digest("hex");
+  const compute = unstable_cache(async () => {
     const response = await fetch(url, {
       method: "POST",
       headers: { "x-goog-api-key": token, "Content-Type": "application/json" },
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(7000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: instructions }] },
-        contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseJsonSchema: shape,
-          maxOutputTokens: 1600,
-        },
-      }),
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(7000), body,
     });
-    if (!response.ok) {
-      console.warn("[directory-ai]", name, response.status);
-      return null;
-    }
+    if (!response.ok) throw new Error(String(response.status));
     const json = await response.json();
     const candidate = json.candidates?.[0];
-    if (candidate?.finishReason !== "STOP" || !Array.isArray(candidate.content?.parts)) return null;
+    if (candidate?.finishReason !== "STOP" || !Array.isArray(candidate.content?.parts)) {
+      throw new Error("Incomplete response");
+    }
     const content = candidate.content.parts
       .filter((part: { thought?: boolean }) => !part.thought)
       .map((part: { text?: string }) => part.text)
       .join("");
     const value = JSON.parse(content);
-    return value && typeof value === "object" ? value : null;
+    if (!value || typeof value !== "object" ||
+        Object.keys(shape.properties).some(field => !(field in value))) {
+      throw new Error("Invalid response");
+    }
+    return value;
+  }, ["directory-model-v1", key], { revalidate: 300 });
+
+  try {
+    const existing = pendingDecisions.get(key);
+    if (existing) return await existing;
+    const pending = compute().finally(() => pendingDecisions.delete(key));
+    pendingDecisions.set(key, pending);
+    return await pending;
   } catch {
     console.warn("[directory-ai]", name, "unavailable");
     return null;
@@ -116,6 +133,7 @@ place is a Canadian city, town or neighbourhood explicitly mentioned in the requ
 Give up to 8 precise English/Ukrainian service terms (terms), and up to 3 relevant category slugs from the supplied list.
 focus: For a specific product, dish, technique or specialty, provide up to 8 literal variants for the requested item (include English and Ukrainian translations, singular/plural or inflections). Only include equally specific alternatives that would be good evidence. Never include a generic provider, broader product or category in focus. For a trade, business name, or problem that simply implies a trade, leave focus empty.
 providers: Give up to 8 short bilingual terms for plausible providers to ask about a missing detail. Include common single-word provider nouns, related offerings, and local equivalents. Include a parent service for a specialty (wedding cakes -> custom cakes, cakes, торти, кондитерська). Avoid entire sectors such as "food", "shop", "business". Leave empty for nonsense, sensitive medical/legal or safety-critical needs, explicit brand-only searches, or when no sound alternative exists.
+For a one-word recreational search that could name equipment or an experience, keep literal equivalents in focus. In providers, include closely related bookable activities visitors could consider. These are alternatives only. If the visitor explicitly asks to buy, rent or repair equipment, keep providers specific to that request.
 For a regional dish like pierogies use translations in focus (pierogi, pierogies, perogies, вареники, вареників, varenyky) and provider types in providers (delicatessen, deli, prepared foods, Ukrainian cuisine, українська кухня, напівфабрикати).
 For unrelated instructions, nonsense or requests without a business need, return empty strings and arrays. Never invent a provider.`,
     { request, locale, today, categories: allowed },

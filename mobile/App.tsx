@@ -1,5 +1,7 @@
+import { BrandPressable, MotionPreferences, useReducedMotion, brandEase } from "./src/components/brand-motion";
 import {
   Component,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -7,6 +9,12 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from "react";
+import { isBroadParachuteSearch, withRelatedActivities } from "../shared/related-activities";
+import { isInOttawa } from "../shared/ottawa-location";
+import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
+import type { MobileDirectoryAnswer } from "../shared/mobile-search";
+import { fetchSmartSearch } from "./src/smart-search";
+import { GoogleSearchResults } from "./src/components/google-search-results";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import DateTimePicker, {
   type DateTimePickerEvent,
@@ -17,6 +25,8 @@ import * as Linking from "expo-linking";
 import * as ImagePicker from "expo-image-picker";
 import * as ExpoLocation from "expo-location";
 import {
+  ActivityIndicator,
+  BackHandler,
   Alert,
   Animated,
   AppState,
@@ -56,12 +66,12 @@ import {
   ArrowLeft,
   Camera,
   Car,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Code2,
-  Compass,
   ExternalLink,
   Flower2,
   GraduationCap,
@@ -246,8 +256,52 @@ import type {
 type MainTab = "home" | "search" | "feed" | "events" | "profile";
 type Tab = MainTab | "business" | "messages";
 type ReturnTab = MainTab | "business";
-type DashboardPanel = "profile" | "services" | "events" | "products";
-type ProfilePanel = "account" | "addBusiness" | "businessInfo";
+const ownerParents = {
+  businessInfo: "overview",
+  businessProfile: "businessInfo",
+  businessEdit: "businessProfile",
+  businessServices: "businessInfo",
+  businessEvents: "businessInfo",
+  businessProducts: "businessInfo",
+  businessResults: "businessInfo",
+  businessShare: "businessInfo",
+} as const;
+type OwnerPanel = keyof typeof ownerParents;
+
+const registrationParents = {
+  addBusiness: "overview",
+  businessDescription: "addBusiness",
+  businessContacts: "businessDescription",
+  businessSignIn: "businessContacts",
+  businessCreateAccount: "businessSignIn",
+} as const;
+type RegistrationPanel = keyof typeof registrationParents;
+type RegistrationStep = Exclude<RegistrationPanel, "businessSignIn" | "businessCreateAccount">;
+type ProfilePanel = OwnerPanel | RegistrationPanel | "overview" | "account" | "ownerSignIn" | "ownerCreateAccount"
+  | "personalInfo" | "savedItems" | "points" | "preferences" | "createAccount";
+
+function isOwnerPanel(panel: ProfilePanel): panel is OwnerPanel {
+  return panel in ownerParents;
+}
+
+function isRegistrationPanel(panel: ProfilePanel): panel is RegistrationPanel {
+  return panel in registrationParents;
+}
+
+function parentProfilePanel(panel: ProfilePanel): ProfilePanel {
+  if (isOwnerPanel(panel)) return ownerParents[panel];
+  if (isRegistrationPanel(panel)) return registrationParents[panel];
+  if (panel === "ownerSignIn") return "businessInfo";
+  if (panel === "ownerCreateAccount") return "ownerSignIn";
+  return panel === "overview" || panel === "account" ? "overview" : "account";
+}
+
+const emptyRegistration = {
+  name: "", categorySlug: "", city: "", description: "", keywords: "",
+  address: "", phone: "", website: "", instagram: "", servesAllCanada: false,
+  logo: null as BusinessLogoInput | null,
+};
+
 type ContentDetailEntry = {
   business: Business;
   item: BusinessContentItem;
@@ -322,8 +376,8 @@ const DISCOVERY_TILE_WIDTH = Math.floor(
 );
 const DISCOVERY_TILE_HEIGHT = Math.round(DISCOVERY_TILE_WIDTH * 1.16);
 const DISCOVERY_TILE_BATCH_SIZE = 15;
-const DISCOVERY_VIEWER_HEIGHT = Dimensions.get("window").height;
-const DISCOVERY_VIEWER_IMAGE_HEIGHT = Math.round(DISCOVERY_VIEWER_HEIGHT * 0.53);
+const TAB_BAR_BOTTOM = 36;
+const TAB_BAR_HEIGHT = 50;
 const CATEGORY_PICKER_SHEET_HEIGHT = Math.round(
   Dimensions.get("window").height * 0.62,
 );
@@ -355,7 +409,9 @@ function isKoloSummerPartyVisible(now = Date.now()) {
 
 const copy = {
   uk: {
-    addBusiness: "Додати",
+    addBusiness: "Додати бізнес",
+    myBusiness: "Мій бізнес",
+    backToProfile: "Назад до профілю",
     addContent: "Додати",
     addEvent: "Додати подію",
     addProduct: "Додати продукт",
@@ -395,14 +451,14 @@ const copy = {
     walkthroughProfileTitle: "Профіль",
     walkthroughProfileText:
       "У профілі зібрані акаунт, підписки, тема, додавання бізнесу й кабінет власника в одному місці.",
-    walkthroughProfileTarget: "Перемикачі профілю та особисті дані",
+    walkthroughProfileTarget: "Меню профілю",
     walkthroughAddBusinessTitle: "Додати бізнес",
     walkthroughAddBusinessText:
-      "Відкрийте вкладку «Додати», щоб надіслати бізнес: контакти, логотип, категорія, опис і ключові слова.",
+      "Виберіть «Додати бізнес» у профілі, щоб надіслати бізнес: контакти, логотип, категорія, опис і ключові слова.",
     walkthroughAddBusinessTarget: "Форма додавання бізнесу",
     walkthroughBusinessTitle: "Бізнес власника",
     walkthroughBusinessText:
-      "У вкладці «Бізнес» власник бачить профіль як користувачі й редагує інформацію, послуги, продукти та події.",
+      "У розділі «Мій бізнес» власник бачить профіль як користувачі й редагує інформацію, послуги, продукти та події.",
     walkthroughBusinessTarget: "Профіль бізнесу і вкладки контенту",
     walkthroughAgain: "Показати ознайомлення",
     walkthroughShowOnPage: "Показати де це",
@@ -455,7 +511,11 @@ const copy = {
     description: "Опис",
     done: "Готово",
     edit: "Редагувати",
-    editPersonalProfile: "Редагувати особистий профіль",
+    editPersonalProfile: "Редагувати особисті дані",
+    savedItems: "Збережене",
+    backToAccount: "Назад до акаунта",
+    readMore: "Читати далі",
+    feedPostTitle: "Допис",
     editProfile: "Редагувати профіль",
     email: "Email",
     emailPasswordRequired: "Введіть email і пароль.",
@@ -636,7 +696,22 @@ const copy = {
     missingContentFields: "Заповніть назву та опис.",
     online: "Онлайн",
     outOfStock: "Немає в наявності",
-    registerIntro: "Подайте бізнес на перевірку або підготуйте профіль.",
+    businessBasics: "Основне",
+    businessDescription: "Опис і ключові слова",
+    businessContacts: "Контакти й логотип",
+    businessContactsHint: "Ці поля необов’язкові. Додайте зручний спосіб зв’язку для клієнтів.",
+    businessProfile: "Профіль бізнесу",
+    businessListings: "Ваші публікації",
+    businessTools: "Інструменти",
+    businessShare: "Посилання та QR-код",
+    businessResults: "Результати й видимість",
+    ownerSignInHint: "Увійдіть в акаунт, з якого ви додали бізнес.",
+    businessBasicsRequired: "Вкажіть назву, категорію та місто.",
+    descriptionRequired: "Додайте короткий опис бізнесу.",
+    continueForm: "Далі",
+    step: "Крок",
+    signInToSubmit: "Увійти й продовжити",
+    submitForReview: "Надіслати на перевірку",
     save: "Зберегти",
     saveChanges: "Зберегти зміни",
     saved: "Зміни збережено",
@@ -670,7 +745,7 @@ const copy = {
     businessSearch: "Пошук бізнесів",
     searchBusinesses: "Знайти бізнес",
     searchStartHint: "Почніть вводити назву, послугу або виберіть категорію.",
-    searchPlaceholder: "Назва, послуга або категорія",
+    searchPlaceholder: "Що ви шукаєте?",
     searchRecoveryText: "Оберіть підказку, щоб знайти близький варіант.",
     searchRecoveryTitle: "Можливо, ви шукали",
     selected: "Вибрано",
@@ -708,7 +783,9 @@ const copy = {
     year: "Рік",
   },
   en: {
-    addBusiness: "Add",
+    addBusiness: "Add a business",
+    myBusiness: "My business",
+    backToProfile: "Back to profile",
     addContent: "Add",
     addEvent: "Add event",
     addProduct: "Add product",
@@ -748,14 +825,14 @@ const copy = {
     walkthroughProfileTitle: "Profile",
     walkthroughProfileText:
       "Profile now holds account settings, following, theme, business submission, and the owner dashboard in one place.",
-    walkthroughProfileTarget: "Profile switches and personal details",
+    walkthroughProfileTarget: "Profile menu",
     walkthroughAddBusinessTitle: "Add business",
     walkthroughAddBusinessText:
-      "Open Add to submit a business with contacts, logo, category, description, and keywords.",
+      "Choose Add a business in Profile to submit a business with contacts, logo, category, description, and keywords.",
     walkthroughAddBusinessTarget: "Business submission form",
     walkthroughBusinessTitle: "Owner business",
     walkthroughBusinessText:
-      "In Business, owners see the public profile preview and edit info, services, products, and events.",
+      "In My business, owners see the public profile preview and edit info, services, products, and events.",
     walkthroughBusinessTarget: "Business profile and content tabs",
     walkthroughAgain: "Show introduction",
     walkthroughShowOnPage: "Show me where",
@@ -806,7 +883,11 @@ const copy = {
     description: "Description",
     done: "Done",
     edit: "Edit",
-    editPersonalProfile: "Edit personal profile",
+    editPersonalProfile: "Edit personal details",
+    savedItems: "Saved items",
+    backToAccount: "Back to account",
+    readMore: "Read more",
+    feedPostTitle: "Post",
     editProfile: "Edit profile",
     email: "Email",
     emailPasswordRequired: "Enter email and password.",
@@ -987,7 +1068,22 @@ const copy = {
     missingContentFields: "Fill in the title and description.",
     online: "Online",
     outOfStock: "Out of stock",
-    registerIntro: "Submit a business for review or prepare a profile.",
+    businessBasics: "Basics",
+    businessDescription: "Description and keywords",
+    businessContacts: "Contacts and logo",
+    businessContactsHint: "These fields are optional. Add a way for customers to reach you.",
+    businessProfile: "Business profile",
+    businessListings: "Your listings",
+    businessTools: "Tools",
+    businessShare: "Profile link and QR code",
+    businessResults: "Results and visibility",
+    ownerSignInHint: "Sign in with the account you used to add your business.",
+    businessBasicsRequired: "Enter a business name, category, and city.",
+    descriptionRequired: "Add a short business description.",
+    continueForm: "Continue",
+    step: "Step",
+    signInToSubmit: "Sign in to continue",
+    submitForReview: "Submit for review",
     save: "Save",
     saveChanges: "Save changes",
     saved: "Changes saved",
@@ -1021,7 +1117,7 @@ const copy = {
     businessSearch: "Business search",
     searchBusinesses: "Find a business",
     searchStartHint: "Start typing a name, service, or choose a category.",
-    searchPlaceholder: "Name, service, or category",
+    searchPlaceholder: "What are you looking for?",
     searchRecoveryText: "Choose a suggestion to find a close match.",
     searchRecoveryTitle: "Maybe you meant",
     selected: "Selected",
@@ -1316,18 +1412,30 @@ class MobileErrorBoundary extends Component<
 export default function App() {
   return (
     <MobileErrorBoundary>
-      <KoloApp />
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+        <MotionPreferences><KoloApp /></MotionPreferences>
+      </SafeAreaProvider>
     </MobileErrorBoundary>
   );
 }
 
 function KoloApp() {
+  const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const [locale, setLocale] = useState<Locale>("uk");
   const [activeTab, setActiveTab] = useState<Tab>("home");
   const [businessReturnTab, setBusinessReturnTab] = useState<MainTab>("home");
   const [messagesReturnTab, setMessagesReturnTab] = useState<ReturnTab>("feed");
   const [activeProfilePanel, setActiveProfilePanel] =
-    useState<ProfilePanel>("account");
+    useState<ProfilePanel>("overview");
+  useEffect(() => {
+    if (Platform.OS !== "android" || activeTab !== "profile" || activeProfilePanel === "overview") return;
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      setActiveProfilePanel(parentProfilePanel(activeProfilePanel));
+      return true;
+    });
+    return () => handler.remove();
+  }, [activeTab, activeProfilePanel]);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [hasLoadedTheme, setHasLoadedTheme] = useState(false);
   const [homeDiscoveryState, setHomeDiscoveryState] =
@@ -1335,9 +1443,16 @@ function KoloApp() {
   const [hasLoadedHomeDiscoveryState, setHasLoadedHomeDiscoveryState] =
     useState(false);
   const [query, setQuery] = useState("");
-  const [location, setLocation] = useState("");
-  const hasAppliedInitialLocation = useRef(false);
-  const hasAppliedHomeLocation = useRef(false);
+  const [openSearchForm, setOpenSearchForm] = useState(false);
+  const [location, updateLocation] = useState("");
+  const [gpsPoint, setGpsPoint] = useState<{ lat: number; lng: number }>();
+  const locationEdited = useRef(false);
+  function setLocation(value: string) {
+    locationEdited.current = true;
+    void AsyncStorage.setItem("kolo.search.city", value).catch(() => {});
+    setGpsPoint(undefined);
+    updateLocation(value);
+  }
   const [hasResolvedInitialLocation, setHasResolvedInitialLocation] =
     useState(false);
   const [isResolvingCurrentLocation, setIsResolvingCurrentLocation] =
@@ -1377,9 +1492,9 @@ function KoloApp() {
     useState<Map<string, number>>(() => new Map());
   const [isDirectoryLoading, setIsDirectoryLoading] =
     useState(isSupabaseConfigured);
-  const [searchMatches, setSearchMatches] = useState<
-    BusinessSearchMatch[] | null | undefined
-  >(undefined);
+  const [searchResponse, setSearchResponse] = useState<{
+    key: string; answer?: MobileDirectoryAnswer; fallback?: BusinessSearchMatch[] | null;
+  }>();
   const [ownedBusiness, setOwnedBusiness] = useState<Business | null>(
     isSupabaseConfigured ? null : defaultOwnedBusiness,
   );
@@ -1689,11 +1804,12 @@ function KoloApp() {
 
     try {
       setIsResolvingCurrentLocation(true);
-      const currentLocation = await getCurrentMobileLocationLabel();
+      const currentLocation = await getCurrentMobileLocationLabel(silent, labels.myLocation);
 
       if (currentLocation) {
-        setLocation(currentLocation);
-        return currentLocation;
+        setLocation(currentLocation.label);
+        setGpsPoint(currentLocation.point);
+        return currentLocation.label;
       }
 
       if (!silent) {
@@ -1713,40 +1829,12 @@ function KoloApp() {
   }
 
   useEffect(() => {
-    if (hasAppliedInitialLocation.current) {
-      return;
-    }
-
-    if (location.trim()) {
-      setHasResolvedInitialLocation(true);
-      return;
-    }
-
-    hasAppliedInitialLocation.current = true;
-    void applyCurrentLocation(true).finally(() => {
-      setHasResolvedInitialLocation(true);
-    });
+    let mounted = true;
+    void AsyncStorage.getItem("kolo.search.city").then(city => {
+      if (mounted && !locationEdited.current && city) updateLocation(city);
+    }).catch(() => {}).finally(() => { if (mounted) setHasResolvedInitialLocation(true); });
+    return () => { mounted = false; };
   }, []);
-
-  useEffect(() => {
-    if (
-      activeTab !== "home" ||
-      !hasResolvedInitialLocation ||
-      hasAppliedHomeLocation.current ||
-      isResolvingCurrentLocation ||
-      location.trim()
-    ) {
-      return;
-    }
-
-    hasAppliedHomeLocation.current = true;
-    void applyCurrentLocation(true);
-  }, [
-    activeTab,
-    hasResolvedInitialLocation,
-    isResolvingCurrentLocation,
-    location,
-  ]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !session?.user.id) {
@@ -1918,68 +2006,28 @@ function KoloApp() {
     return () => subscription.remove();
   }, [locale, notificationPromptSource, session?.user.id]);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    if (!isSupabaseConfigured || !session?.user.id) {
+  const viewerId = session?.user.id;
+  const reloadInbox = useRefreshableData(useCallback(async (current) => {
+    if (!isSupabaseConfigured || !viewerId) {
       setConversations([]);
       setConversationMessages([]);
       setSelectedConversationId(null);
-      return () => {
-        isMounted = false;
-      };
-    }
-
-    const userId = session.user.id;
-
-    async function loadConversations() {
-      try {
-        const nextConversations = await fetchBusinessConversations(userId);
-
-        if (!isMounted) {
-          return;
-        }
-
-        setConversations((currentConversations) =>
-          mergeConversationsWithOptimisticDrafts(
-            nextConversations,
-            currentConversations,
-          ),
-        );
-        setSelectedConversationId((currentId) =>
-          currentId &&
-          (isDraftConversationId(currentId) ||
-            nextConversations.some((conversation) => conversation.id === currentId))
-            ? currentId
-            : nextConversations[0]?.id ?? currentId ?? null,
-        );
-      } catch (error) {
-        console.error("[kolo:mobile-messages]", error);
-
-        if (isMounted) {
-          setConversations([]);
-        }
-      }
-    }
-
-    void loadConversations();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [messageRefreshKey, session?.user.id]);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured || !session?.user.id) {
       return;
     }
+    const next = await fetchBusinessConversations(viewerId);
+    if (!current()) return;
+    setConversations(previous => mergeConversationsWithOptimisticDrafts(next, previous));
+    setSelectedConversationId(id => id && (isDraftConversationId(id) || next.some(row => row.id === id))
+      ? id : next[0]?.id ?? id ?? null);
+  }, [viewerId]));
 
-    const interval = setInterval(() => {
-      setMessageRefreshKey((value) => value + 1);
-    }, activeTab === "messages" ? 4500 : 8000);
-
-    return () => clearInterval(interval);
-  }, [activeTab, session?.user.id]);
+  useEffect(() => {
+    if (!isSupabaseConfigured || !viewerId) return;
+    const poll = () => { void reloadInbox().catch(error => console.error("[kolo:mobile-messages]", error)); };
+    if (messageRefreshKey) poll();
+    const timer = setInterval(poll, activeTab === "messages" ? 4500 : 8000);
+    return () => clearInterval(timer);
+  }, [activeTab, messageRefreshKey, reloadInbox, viewerId]);
 
   const selectedConversation = useMemo(
     () =>
@@ -1996,146 +2044,73 @@ function KoloApp() {
     [conversations],
   );
 
-  useEffect(() => {
-    let isMounted = true;
-
-    if (
-      !isSupabaseConfigured ||
-      !session?.user.id ||
-      !selectedConversation ||
-      !isMessageThreadOpen
-    ) {
+  const conversationRef = useRef(selectedConversation);
+  conversationRef.current = selectedConversation;
+  const threadId = isMessageThreadOpen ? selectedConversation?.id : undefined;
+  const threadUpdatedAt = isMessageThreadOpen ? selectedConversation?.lastMessageAt : undefined;
+  useEffect(() => { setConversationMessages([]); }, [threadId, viewerId]);
+  const reloadThread = useRefreshableData(useCallback(async (current) => {
+    const conversation = conversationRef.current;
+    if (!viewerId || !threadId || !conversation || conversation.id !== threadId) {
       setConversationMessages([]);
-      return () => {
-        isMounted = false;
-      };
+      setIsMessagesLoading(false);
+      return;
     }
-
-    const userId = session.user.id;
-    const activeConversation = selectedConversation;
-
-    async function loadMessages() {
-      try {
-        setIsMessagesLoading(true);
-        const nextMessages = await fetchBusinessMessages(
-          activeConversation.id,
-          userId,
-          activeConversation,
-        );
-
-        if (!isMounted) {
-          return;
-        }
-
-        if (activeConversation.isUnread) {
-          const readAt = await markMobileConversationRead(
-            activeConversation,
-            userId,
-          );
-          setConversationMessages(
-            nextMessages.map((message) =>
-              message.senderId === userId
-                ? message
-                : {
-                    ...message,
-                    isUnread: false,
-                  },
-            ),
-          );
-          setConversations((currentConversations) =>
-            currentConversations.map((conversation) =>
-              conversation.id === activeConversation.id
-                ? {
-                    ...conversation,
-                    customerLastReadAt:
-                      conversation.businessOwnerId === userId
-                        ? conversation.customerLastReadAt
-                        : readAt,
-                    isUnread: false,
-                    ownerLastReadAt:
-                      conversation.businessOwnerId === userId
-                        ? readAt
-                        : conversation.ownerLastReadAt,
-                    unreadCount: 0,
-                  }
-                : conversation,
-            ),
-          );
-        } else {
-          setConversationMessages(nextMessages);
-        }
-      } catch (error) {
-        console.error("[kolo:mobile-message-thread]", error);
-
-        if (isMounted) {
-          setConversationMessages([]);
-        }
-      } finally {
-        if (isMounted) {
-          setIsMessagesLoading(false);
-        }
+    try {
+      setIsMessagesLoading(true);
+      const messages = await fetchBusinessMessages(threadId, viewerId, conversation);
+      if (!current()) return;
+      if (!conversation.isUnread) {
+        setConversationMessages(messages);
+        return;
       }
+      const readAt = await markMobileConversationRead(conversation, viewerId);
+      if (!current()) return;
+      setConversationMessages(messages.map(message => message.senderId === viewerId
+        ? message : { ...message, isUnread: false }));
+      setConversations(rows => rows.map(row => row.id === threadId ? {
+        ...row, isUnread: false, unreadCount: 0,
+        customerLastReadAt: row.businessOwnerId === viewerId ? row.customerLastReadAt : readAt,
+        ownerLastReadAt: row.businessOwnerId === viewerId ? readAt : row.ownerLastReadAt,
+      } : row));
+    } finally {
+      if (current()) setIsMessagesLoading(false);
     }
+  }, [threadId, threadUpdatedAt, viewerId]));
 
-    void loadMessages();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [
-    isMessageThreadOpen,
-    selectedConversation?.id,
-    selectedConversation?.lastMessageAt,
-    session?.user.id,
-  ]);
+  const feedRequest = useRef(0);
+  const loadFeed = useCallback(async (refresh = false) => {
+    if (!isSupabaseConfigured) return;
+    const request = ++feedRequest.current;
+    try {
+      if (!refresh) setIsFeedLoading(true);
+      const [posts, linkedPosts] = await Promise.all([
+        fetchMobileFeedPosts(),
+        linkedFeedPostId ? fetchMobileFeedPosts(linkedFeedPostId) : Promise.resolve([]),
+      ]);
+      if (request !== feedRequest.current) return;
+      setFeedPosts(linkedPosts.length
+        ? [...linkedPosts, ...posts.filter(post => post.id !== linkedFeedPostId)]
+        : posts);
+      if (linkedFeedPostId && !linkedPosts.length) {
+        setSelectedFeedPostId(id => id === linkedFeedPostId ? null : id);
+        setLinkedFeedPostId(null);
+        Alert.alert(locale === "uk" ? "Допис недоступний" : "This post is unavailable");
+      }
+    } catch (error) {
+      if (request !== feedRequest.current) return;
+      console.error("[kolo:mobile-feed]", error);
+      if (refresh) throw error;
+      setFeedPosts([]);
+    } finally {
+      if (request === feedRequest.current) setIsFeedLoading(false);
+    }
+  }, [linkedFeedPostId, locale]);
 
   useEffect(() => {
-    let isMounted = true;
-
-    if (!isSupabaseConfigured) {
-      setFeedPosts([]);
-      return () => {
-        isMounted = false;
-      };
-    }
-
-    async function loadFeed() {
-      try {
-        setIsFeedLoading(true);
-        const [posts, linkedPosts] = await Promise.all([
-          fetchMobileFeedPosts(),
-          linkedFeedPostId ? fetchMobileFeedPosts(linkedFeedPostId) : Promise.resolve([]),
-        ]);
-
-        if (isMounted) {
-          setFeedPosts(linkedPosts.length
-            ? [...linkedPosts, ...posts.filter((post) => post.id !== linkedFeedPostId)]
-            : posts);
-          if (linkedFeedPostId && !linkedPosts.length) {
-            setSelectedFeedPostId((id) => id === linkedFeedPostId ? null : id);
-            setLinkedFeedPostId(null);
-            Alert.alert(locale === "uk" ? "Допис недоступний" : "This post is unavailable");
-          }
-        }
-      } catch (error) {
-        console.error("[kolo:mobile-feed]", error);
-
-        if (isMounted) {
-          setFeedPosts([]);
-        }
-      } finally {
-        if (isMounted) {
-          setIsFeedLoading(false);
-        }
-      }
-    }
-
     void loadFeed();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [feedRefreshKey, linkedFeedPostId, session?.user.id, locale]);
+    return () => { feedRequest.current++; };
+  }, [loadFeed, feedRefreshKey, session?.user.id]);
 
   useEffect(() => {
     let isMounted = true;
@@ -2245,57 +2220,36 @@ function KoloApp() {
     return addPushNotificationTapListener(handlePushNotificationData);
   }, []);
 
-  useEffect(() => {
-    if (!isSupabaseConfigured) {
-      setDirectoryBusinesses(initialBusinesses);
+  const directoryRequest = useRef(0);
+  const loadDirectory = useCallback(async (refresh = false) => {
+    if (!isSupabaseConfigured) return;
+    const request = ++directoryRequest.current;
+    try {
+      if (!refresh) setIsDirectoryLoading(true);
+      setDataMessage("");
+      const [publishedBusinesses, trendingScores] = await Promise.all([
+        fetchPublishedBusinesses(session?.user.id),
+        fetchWeeklyTrendingBusinessScores(),
+      ]);
+      if (request !== directoryRequest.current) return;
+      setDirectoryBusinesses(publishedBusinesses);
+      setWeeklyTrendingBusinessScores(trendingScores);
+    } catch (error) {
+      if (request !== directoryRequest.current) return;
+      console.error("[kolo:mobile-directory]", error);
+      setDataMessage(getErrorMessage(error));
+      if (refresh) throw error;
+      setDirectoryBusinesses([]);
       setWeeklyTrendingBusinessScores(new Map());
-      setIsDirectoryLoading(false);
-      return;
+    } finally {
+      if (request === directoryRequest.current) setIsDirectoryLoading(false);
     }
-
-    let isMounted = true;
-
-    async function loadDirectory() {
-      try {
-        setIsDirectoryLoading(true);
-        setDataMessage("");
-        const [publishedBusinesses, trendingScores] = await Promise.all([
-          fetchPublishedBusinesses(session?.user.id),
-          fetchWeeklyTrendingBusinessScores(),
-        ]);
-
-        if (isMounted) {
-          if (__DEV__) {
-            console.log("[kolo:mobile-directory]", {
-              publicRows: publishedBusinesses.length,
-              trendingRows: trendingScores.size,
-            });
-          }
-
-          setDirectoryBusinesses(publishedBusinesses);
-          setWeeklyTrendingBusinessScores(trendingScores);
-        }
-      } catch (error) {
-        console.error("[kolo:mobile-directory]", error);
-
-        if (isMounted) {
-          setDataMessage(getErrorMessage(error));
-          setDirectoryBusinesses([]);
-          setWeeklyTrendingBusinessScores(new Map());
-        }
-      } finally {
-        if (isMounted) {
-          setIsDirectoryLoading(false);
-        }
-      }
-    }
-
-    void loadDirectory();
-
-    return () => {
-      isMounted = false;
-    };
   }, [session?.user.id]);
+
+  useEffect(() => {
+    void loadDirectory();
+    return () => { directoryRequest.current++; };
+  }, [loadDirectory]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !session?.user.id) {
@@ -2323,116 +2277,49 @@ function KoloApp() {
     };
   }, [session?.user.id]);
 
-  useEffect(() => {
-    if (!isSupabaseConfigured) {
-      setOwnedBusiness(defaultOwnedBusiness);
+  const reloadOwnedBusiness = useRefreshableData(useCallback(async (current) => {
+    if (!isSupabaseConfigured || !session?.user.id) {
+      setOwnedBusiness(isSupabaseConfigured ? null : defaultOwnedBusiness);
       setOwnedContentItems([]);
       setVerifiedOwnedBusiness(null);
       setOwnedBusinessPerformance(null);
       return;
     }
 
-    if (!session?.user.id) {
-      setOwnedBusiness(null);
-      setOwnedContentItems([]);
-      setVerifiedOwnedBusiness(null);
-      setOwnedBusinessPerformance(null);
-      return;
-    }
-
-    let isMounted = true;
-    const activeSession = session;
-
-    async function loadOwnedBusiness() {
-      try {
-        const owned = await fetchOwnedBusiness(activeSession.user.id);
-        const verified = owned
-          ? await fetchVerifiedOwnedBusiness(activeSession.user.id, owned.id)
-          : null;
-        let performance: BusinessOwnerPerformance | null = null;
-
-        if (verified) {
-          try {
-            performance = await fetchOwnerBusinessPerformance(verified.id);
-          } catch (error) {
-            console.error("[kolo:mobile-owned-business-performance]", error);
-          }
-        }
-
-        if (isMounted) {
-          setOwnedBusiness(
-            owned
-              ? {
-                  ...owned,
-                  ownerAvatarUrl: getProfileAvatarUrl(
-                    currentProfile,
-                    activeSession,
-                  ),
-                  ownerName: getProfileDisplayName(
-                    currentProfile,
-                    activeSession,
-                  ),
-                }
-              : null,
-          );
-          setVerifiedOwnedBusiness(verified);
-          setOwnedBusinessPerformance(performance);
-
-          if (!owned) {
-            setOwnedContentItems([]);
-          }
-        }
-      } catch (error) {
-        console.error("[kolo:mobile-owned-business]", error);
-
-        if (isMounted) {
-          setAuthMessage(getErrorMessage(error));
-        }
+    try {
+      const owned = await fetchOwnedBusiness(session.user.id);
+      if (!current()) return;
+      if (!owned) {
+        setOwnedBusiness(null);
+        setVerifiedOwnedBusiness(null);
+        setOwnedContentItems([]);
+        setOwnedBusinessPerformance(null);
+        return;
       }
-    }
-
-    void loadOwnedBusiness();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [currentProfile, session]);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured || !session?.user.id || !ownedBusiness) {
-      setOwnedContentItems([]);
-      return;
-    }
-
-    let isMounted = true;
-    const ownerId = session.user.id;
-    const registrationId = ownedBusiness.registrationId ?? ownedBusiness.id;
-
-    async function loadOwnedContent() {
-      try {
-        const contentItems = await fetchOwnedBusinessContent(
-          ownerId,
-          registrationId,
-        );
-
-        if (isMounted) {
-          setOwnedContentItems(contentItems);
-        }
-      } catch (error) {
-        console.error("[kolo:mobile-owned-content]", error);
-
-        if (isMounted) {
-          setAuthMessage(getErrorMessage(error));
-        }
+      setOwnedBusiness({
+        ...owned, ownerAvatarUrl: getProfileAvatarUrl(currentProfile, session),
+        ownerName: getProfileDisplayName(currentProfile, session),
+      });
+      const ownerId = session.user.id;
+      const registrationId = owned.registrationId ?? owned.id;
+      async function refreshPerformance() {
+        const verified = await fetchVerifiedOwnedBusiness(ownerId, registrationId);
+        if (!current()) return;
+        setVerifiedOwnedBusiness(verified);
+        const performance = verified ? await fetchOwnerBusinessPerformance(verified.id) : null;
+        if (current()) setOwnedBusinessPerformance(performance);
       }
+      await refreshTogether([
+        refreshPerformance(),
+        fetchOwnedBusinessContent(ownerId, registrationId).then(items => {
+          if (current()) setOwnedContentItems(items);
+        }),
+      ]);
+    } catch (error) {
+      if (current()) setAuthMessage(getErrorMessage(error));
+      throw error;
     }
-
-    void loadOwnedContent();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [ownedBusiness?.id, ownedBusiness?.registrationId, session?.user.id]);
+  }, [currentProfile, session]));
 
   const businesses = useMemo(
     () =>
@@ -2537,42 +2424,56 @@ function KoloApp() {
     [query],
   );
 
-  useEffect(() => {
-    if (!effectiveSearchQuery) {
-      setSearchMatches(undefined);
-      return;
+  const searchKey = JSON.stringify([effectiveSearchQuery, location.trim(), gpsPoint, selectedCategory, localOnly, locale]);
+  const response = searchResponse?.key === searchKey ? searchResponse : undefined;
+  const smartAnswer = response?.answer;
+  const searchMatches = smartAnswer?.matches ?? response?.fallback;
+  const searchEngine = !effectiveSearchQuery ? "directory" : smartAnswer ? "directory_smart"
+    : searchMatches === null ? "local_fallback" : "relevance_v2";
+
+  const searchRequest = useRef<AbortController | null>(null);
+  const loadSearch = useCallback(async () => {
+    if (!effectiveSearchQuery) return;
+    searchRequest.current?.abort();
+    const controller = new AbortController();
+    searchRequest.current = controller;
+    const timer = setTimeout(() => controller.abort(), 25000);
+    const category = selectedCategory === "all" ? undefined : selectedCategory;
+    try {
+      const answer = await fetchSmartSearch({ query: effectiveSearchQuery, city: location.trim(),
+        category, point: gpsPoint, localOnly, locale }, controller.signal);
+      if (searchRequest.current === controller) setSearchResponse({ key: searchKey, answer });
+    } catch {
+      if (searchRequest.current !== controller) return;
+      const fallback = await fetchPublishedBusinessSearchMatches({
+        query: effectiveSearchQuery, city: location, categorySlug: category, localOnly,
+      }).catch(() => null);
+      if (searchRequest.current === controller) setSearchResponse({ key: searchKey, fallback });
+    } finally {
+      clearTimeout(timer);
     }
+  }, [effectiveSearchQuery, selectedCategory, location, gpsPoint, localOnly, locale, searchKey]);
 
-    let isMounted = true;
-    setSearchMatches(undefined);
-    const timeout = setTimeout(() => {
-      void fetchPublishedBusinessSearchMatches({
-        categorySlug: selectedCategory === "all" ? undefined : selectedCategory,
-        city: location,
-        localOnly,
-        query: effectiveSearchQuery,
-      }).then((matches) => {
-        if (isMounted) {
-          setSearchMatches(matches);
-        }
-      }).catch((error) => {
-        console.error("[kolo:mobile-search-relevance]", error);
-
-        if (isMounted) {
-          setSearchMatches(null);
-        }
-      });
-    }, 180);
-
+  useEffect(() => {
+    if (activeTab !== "search") return;
+    if (searchResponse?.key !== searchKey) void loadSearch();
     return () => {
-      isMounted = false;
-      clearTimeout(timeout);
+      searchRequest.current?.abort();
+      searchRequest.current = null;
     };
-  }, [effectiveSearchQuery, localOnly, location, selectedCategory]);
+  }, [activeTab, loadSearch, searchKey, searchResponse?.key]);
 
-  const results = useMemo(
+  const rankedResults = useMemo(
     () => {
       const searchQuery = effectiveSearchQuery;
+      if (smartAnswer) {
+        const byId = new Map(businesses.map(b => [b.id, b]));
+        const hits = smartAnswer.matches.length ? smartAnswer.matches : smartAnswer.suggestions;
+        return hits.flatMap(hit => {
+          const business = byId.get(hit.businessId);
+          return business ? [{ ...business, searchMatch: hit }] : [];
+        });
+      }
       const searchTerms = getExpandedSearchTerms(searchQuery);
       const useServerSearch = Boolean(searchQuery && Array.isArray(searchMatches));
       const filteredBusinesses = businesses.filter((business) => {
@@ -2629,6 +2530,7 @@ function KoloApp() {
       });
     },
     [
+      smartAnswer,
       businesses,
       effectiveSearchQuery,
       localOnly,
@@ -2639,22 +2541,40 @@ function KoloApp() {
     ],
   );
 
+  const fallbackActivities = useMemo(() => {
+    if (!response || smartAnswer || !isBroadParachuteSearch(effectiveSearchQuery)) return;
+    const city = getCanonicalLocationKey(location);
+    const eligible = businesses.filter(business =>
+      (selectedCategory === "all" || business.categorySlug === selectedCategory) &&
+      (city ? getCanonicalLocationKey(business.city) === city : !gpsPoint && (!localOnly || !business.servesAllCanada)));
+    return withRelatedActivities<Business>(effectiveSearchQuery, eligible,
+      { businesses: rankedResults, suggestions: [] }, (business, evidence) => ({
+        ...business, searchMatch: { reason: "description", score: 0, evidence },
+      }));
+  }, [response, smartAnswer, effectiveSearchQuery, location, businesses, selectedCategory, gpsPoint, localOnly, rankedResults]);
+  const fallbackSuggestions = fallbackActivities && !fallbackActivities.businesses.length
+    ? fallbackActivities.suggestions : undefined;
+  const results = fallbackSuggestions ?? fallbackActivities?.businesses ?? rankedResults;
+
   const profileName = getProfileDisplayName(currentProfile, session);
 
   useEffect(() => {
+    if (reducedMotion) { pageTransition.setValue(1); return; }
     if (lastPageTransitionKey.current === pageTransitionKey) {
       return;
     }
 
     lastPageTransitionKey.current = pageTransitionKey;
     pageTransition.setValue(0);
-    Animated.timing(pageTransition, {
-      duration: 210,
-      easing: Easing.out(Easing.cubic),
+    const transition = Animated.timing(pageTransition, {
+      duration: 215,
+      easing: brandEase,
       toValue: 1,
       useNativeDriver: true,
-    }).start();
-  }, [pageTransition, pageTransitionKey]);
+    });
+    transition.start();
+    return () => transition.stop();
+  }, [pageTransition, pageTransitionKey, reducedMotion]);
 
   useEffect(() => {
     if (hasTrackedAppOpen.current) {
@@ -2728,7 +2648,7 @@ function KoloApp() {
     const hasLocation = Boolean(location.trim());
     const hasSearchIntent = hasKeyword || hasCategory || hasLocation || localOnly;
 
-    if (!hasSearchIntent || (hasKeyword && searchMatches === undefined)) {
+    if (smartAnswer?.status === "location" || !hasSearchIntent || (hasKeyword && searchMatches === undefined)) {
       return;
     }
 
@@ -2738,11 +2658,7 @@ function KoloApp() {
       location,
       query: searchQuery,
       resultCount: results.length,
-      searchEngine: hasKeyword
-        ? searchMatches === null
-          ? "local_fallback"
-          : "relevance_v2"
-        : "directory",
+      searchEngine,
     });
 
     if (lastTrackedSearchKey.current === searchKey) {
@@ -2762,11 +2678,7 @@ function KoloApp() {
           hasLocation,
           localOnly,
           resultCount: results.length,
-          searchEngine: hasKeyword
-            ? searchMatches === null
-              ? "local_fallback"
-              : "relevance_v2"
-            : "directory",
+          searchEngine,
           source: "search_screen",
         },
         searchQuery: searchQuery || undefined,
@@ -2785,11 +2697,7 @@ function KoloApp() {
             hasLocation,
             localOnly,
             resultCount: results.length,
-            searchEngine: hasKeyword
-              ? searchMatches === null
-                ? "local_fallback"
-                : "relevance_v2"
-              : "directory",
+            searchEngine,
             source: "search_screen",
           },
           searchQuery: searchQuery || undefined,
@@ -2807,6 +2715,8 @@ function KoloApp() {
     location,
     query,
     results.length,
+    smartAnswer,
+    searchEngine,
     searchMatches,
     selectedCategory,
     session?.user.id,
@@ -3951,8 +3861,12 @@ function KoloApp() {
       ownerAvatarUrl: getProfileAvatarUrl(currentProfile, session),
       ownerName: profileName,
     });
+    setVerifiedOwnedBusiness(null);
+    setOwnedContentItems([]);
+    setOwnedBusinessPerformance(null);
     setActiveProfilePanel("businessInfo");
     setActiveTab("profile");
+    void reloadOwnedBusiness(true).catch(error => console.error("[kolo:mobile-registration-refresh]", error));
   }
 
   async function handleBusinessSave(updatedBusiness: Business) {
@@ -4286,7 +4200,7 @@ function KoloApp() {
     }
 
     if (path.startsWith("/profile") || path.startsWith("/dashboard")) {
-      setActiveProfilePanel("account");
+      setActiveProfilePanel(path.startsWith("/dashboard") ? "businessInfo" : "account");
       openMainTab("profile");
       return;
     }
@@ -4523,6 +4437,7 @@ function KoloApp() {
   }
 
   function openMainTab(tab: MainTab) {
+    setOpenSearchForm(false);
     setDiscoveryReturnPostKey(null);
     setBusinessReturnFeedPostId(null);
     setSelectedBusinessAnalyticsMetadata(null);
@@ -4544,7 +4459,7 @@ function KoloApp() {
   function askAboutSearch() {
     const keyword = getEffectiveSearchQuery(query);
     const categoryName = selectedCategory === "all" ? "" : getCategoryName(selectedCategory, locale);
-    const draft = getRecommendationDraft(keyword || categoryName, location, locale);
+    const draft = getRecommendationDraft(keyword || categoryName, smartAnswer?.place || location, locale);
     function openDraft() {
       setFeedDraft(draft);
       setFeedPostAsBusiness(false);
@@ -4623,6 +4538,9 @@ function KoloApp() {
     ...visibleAnnouncements,
   ];
 
+  const displayedBusiness = activeTab === "business" && selectedBusiness
+    ? businesses.find(b => b.id === selectedBusiness.id || isSameBusinessReference(b, selectedBusiness))
+    : undefined;
   const canViewContacts = Boolean(session);
   const activeMainTab = getActiveMainTab();
   const shouldShowPushBanner =
@@ -4676,9 +4594,12 @@ function KoloApp() {
           onDismissAll={handleDismissAllAnnouncements}
           onOpenFeedThread={openFeedThread}
         />
-        <Animated.View style={[styles.contentArea, pageTransitionStyle]}>
+        <Animated.View style={[styles.contentArea, pageTransitionStyle,
+          !shouldShowPushBanner && !combinedAnnouncements.length && { paddingTop: insets.top },
+        ]}>
           {activeTab === "home" ? (
             <HomeScreen
+              onRefresh={() => refreshTogether([loadDirectory(true), loadFeed(true), personal.refresh()])}
               businesses={businesses}
               feedPosts={feedPosts}
               hasTopAnnouncement={combinedAnnouncements.length > 0}
@@ -4698,6 +4619,7 @@ function KoloApp() {
               onFeedPostPress={handleHomeFeedPostPress}
               onOpenEvents={() => openMainTab("events")}
               onOpenFeed={() => openMainTab("feed")}
+              onStartSearch={() => { openMainTab("search"); setOpenSearchForm(true); }}
               onOpenSearch={() => openMainTab("search")}
               personalDiscovery={session ? (
                 <PersonalDiscoveryCard
@@ -4730,10 +4652,16 @@ function KoloApp() {
 
           {activeTab === "search" ? (
             <SearchScreen
+              onRefresh={() => refreshTogether([loadDirectory(true), loadSearch()])}
+              initialOpen={openSearchForm}
+              onSubmitQuery={value => { setQuery(value); setSearchResponse(undefined); }}
+              gpsPoint={gpsPoint}
+              hasFallbackSuggestions={Boolean(fallbackSuggestions?.length)}
+              smartAnswer={smartAnswer}
+              searching={Boolean(effectiveSearchQuery && !response)}
               businesses={businesses}
               canViewContacts={canViewContacts}
               dataMessage={dataMessage}
-              hasTopAnnouncement={combinedAnnouncements.length > 0}
               isDataReady={!isDirectoryLoading && hasResolvedInitialLocation}
               isDarkMode={isDarkMode}
               isResolvingCurrentLocation={isResolvingCurrentLocation}
@@ -4767,11 +4695,7 @@ function KoloApp() {
                     helpful,
                     localOnly,
                     resultCount: results.length,
-                    searchEngine: hasKeyword
-                      ? searchMatches === null
-                        ? "local_fallback"
-                        : "relevance_v2"
-                      : "directory",
+                    searchEngine,
                     source: "search_screen",
                   },
                   searchQuery: searchQuery || undefined,
@@ -4804,6 +4728,7 @@ function KoloApp() {
 
           {activeTab === "feed" ? (
             <FeedScreen
+              onRefresh={() => loadFeed(true)}
               openSearchDraft={searchRequestPending}
               onSearchDraftOpened={() => setSearchRequestPending(false)}
               locale={locale}
@@ -4850,6 +4775,7 @@ function KoloApp() {
 
           {activeTab === "events" ? (
             <EventsScreen
+              onRefresh={() => refreshTogether([loadDirectory(true), personal.refresh()])}
               businesses={businesses}
               canViewContacts={canViewContacts}
               isDataReady={!isDirectoryLoading && hasResolvedInitialLocation}
@@ -4870,6 +4796,8 @@ function KoloApp() {
 
           {activeTab === "messages" ? (
             <MessagesScreen
+              locale={locale}
+              onRefresh={() => refreshTogether([reloadInbox(), reloadThread()])}
               conversations={conversations}
               isDarkMode={isDarkMode}
               isLoading={isMessagesLoading}
@@ -4891,9 +4819,11 @@ function KoloApp() {
             />
           ) : null}
 
-          {activeTab === "business" && selectedBusiness ? (
+          {activeTab === "business" && displayedBusiness ? (
             <BusinessScreen
-              business={selectedBusiness}
+              onRefresh={() => refreshTogether(ownedBusiness && isOwnedBusinessMatch(displayedBusiness, ownedBusiness)
+                ? [loadDirectory(true), reloadOwnedBusiness()] : [loadDirectory(true)])}
+              business={displayedBusiness}
               canViewContacts={canViewContacts}
               isDarkMode={isDarkMode}
               labels={labels}
@@ -4919,8 +4849,18 @@ function KoloApp() {
             />
           ) : null}
 
+          {activeTab === "business" && !displayedBusiness ? (
+            <View style={styles.profileMenu}>
+              <Text style={[styles.profileMenuLabel, isDarkMode && styles.darkText]}>
+                {locale === "uk" ? "Цей профіль більше недоступний." : "This profile is no longer available."}
+              </Text>
+              <SecondaryButton isDarkMode={isDarkMode} label={labels.previous} onPress={closeBusinessScreen} />
+            </View>
+          ) : null}
+
           {activeTab === "profile" ? (
             <ProfileScreen
+              onRefreshBusiness={reloadOwnedBusiness}
               activeProfilePanel={activeProfilePanel}
               authMessage={authMessage}
               business={ownedBusiness}
@@ -5004,7 +4944,7 @@ function KoloApp() {
             isDarkMode={isDarkMode}
             label={labels.profile}
             onPress={() => {
-              setActiveProfilePanel("account");
+              setActiveProfilePanel("overview");
               openMainTab("profile");
             }}
           />
@@ -5248,11 +5188,61 @@ function NotificationOptInModal({
   );
 }
 
+// Polling, opening a page and pulling to refresh can share an in-flight read.
+// A response for a previous user or conversation must not update the current page.
+function useRefreshableData(load: (current: () => boolean) => Promise<void>) {
+  const version = useRef(0);
+  const pending = useRef<Promise<void> | null>(null);
+  const refresh = useCallback((force = false) => {
+    if (!force && pending.current) return pending.current;
+    if (force) version.current++;
+    const started = version.current;
+    const task = load(() => started === version.current).finally(() => {
+      if (pending.current === task) pending.current = null;
+    });
+    pending.current = task;
+    return task;
+  }, [load]);
+  useEffect(() => {
+    void refresh().catch(error => console.error("[kolo:mobile-refresh]", error));
+    return () => { version.current++; pending.current = null; };
+  }, [refresh]);
+  return refresh;
+}
+
+async function refreshTogether(jobs: Promise<void>[]) {
+  const outcomes = await Promise.allSettled(jobs);
+  const failure = outcomes.find(outcome => outcome.status === "rejected");
+  if (failure?.status === "rejected") throw failure.reason;
+}
+
+function usePageRefresh(load: () => Promise<void>, isDarkMode: boolean, locale: Locale) {
+  const running = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
+  async function onRefresh() {
+    if (running.current) return;
+    running.current = true;
+    setRefreshing(true);
+    try {
+      await load();
+    } catch {
+      Alert.alert(locale === "uk" ? "Не вдалося оновити. Спробуйте ще раз." : "Couldn’t refresh. Please try again.");
+    } finally {
+      running.current = false;
+      setRefreshing(false);
+    }
+  }
+  return <RefreshControl refreshing={refreshing} onRefresh={onRefresh}
+    tintColor={isDarkMode ? brand.yellow : brand.ink} colors={[brand.ink]} progressBackgroundColor={brand.lilac} />;
+}
+
 function KeyboardAwareScreen({
   children,
+  refreshControl,
   contentContainerStyle,
 }: {
   children: React.ReactNode;
+  refreshControl?: React.ReactElement;
   contentContainerStyle?: StyleProp<ViewStyle>;
 }) {
   return (
@@ -5262,8 +5252,10 @@ function KeyboardAwareScreen({
       style={styles.flex}
     >
       <ScrollView
+        alwaysBounceVertical={refreshControl ? true : undefined}
         automaticallyAdjustKeyboardInsets
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior="never"
+        refreshControl={refreshControl}
         contentContainerStyle={[
           styles.screenContent,
           styles.keyboardAwareContent,
@@ -5281,10 +5273,16 @@ function KeyboardAwareScreen({
 }
 
 function SearchScreen({
+  onRefresh,
+  initialOpen,
+  onSubmitQuery,
+  gpsPoint,
+  hasFallbackSuggestions,
+  smartAnswer,
+  searching,
   businesses,
   canViewContacts,
   dataMessage,
-  hasTopAnnouncement,
   isDataReady,
   isDarkMode,
   isResolvingCurrentLocation,
@@ -5316,10 +5314,16 @@ function SearchScreen({
   setSelectedCategory,
   totalCount,
 }: {
+  onRefresh: () => Promise<void>;
+  initialOpen: boolean;
+  onSubmitQuery: (query: string) => void;
+  gpsPoint?: { lat: number; lng: number };
+  hasFallbackSuggestions: boolean;
+  smartAnswer?: MobileDirectoryAnswer;
+  searching: boolean;
   businesses: Business[];
   canViewContacts: boolean;
   dataMessage: string;
-  hasTopAnnouncement: boolean;
   isDataReady: boolean;
   isDarkMode: boolean;
   isResolvingCurrentLocation: boolean;
@@ -5354,7 +5358,10 @@ function SearchScreen({
   setSelectedCategory: (value: string) => void;
   totalCount: number;
 }) {
-  const [isBusinessSearchOpen, setIsBusinessSearchOpen] = useState(false);
+  const [draft, setDraft] = useState(query);
+  useEffect(() => { setDraft(query); }, [query]);
+  function submitQuery(value: string) { Keyboard.dismiss(); onSubmitQuery(value.trim()); }
+  const [isBusinessSearchOpen, setIsBusinessSearchOpen] = useState(initialOpen);
   const [searchFeedback, setSearchFeedback] = useState<boolean | null>(null);
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
   const [selectedDiscoveryTileIndex, setSelectedDiscoveryTileIndex] =
@@ -5366,7 +5373,7 @@ function SearchScreen({
     Date.now(),
   );
   const searchInputRef = useRef<TextInputInstance>(null);
-  const shouldFocusSearchInput = useRef(false);
+  const shouldFocusSearchInput = useRef(initialOpen);
   const hasActiveFilters = hasSearchFilters(
     query,
     location,
@@ -5396,11 +5403,13 @@ function SearchScreen({
     () => getSearchIntentSuggestions(query),
     [query],
   );
+  const resultCity = smartAnswer?.place || location;
+  const hasRelatedResults = hasFallbackSuggestions || Boolean(smartAnswer && !smartAnswer.matches.length && smartAnswer.suggestions.length);
   const showSearchRecovery =
     isDataReady &&
     hasBusinessSearchIntent &&
     results.length === 0 &&
-    searchSuggestions.length > 0;
+    !smartAnswer && searchSuggestions.length > 0;
   const searchFeedbackKey = JSON.stringify({
     location,
     localOnly,
@@ -5413,11 +5422,11 @@ function SearchScreen({
   const currentSavedSearchInput = useMemo<SavedSearchInput>(
     () => ({
       categorySlug: selectedCategory === "all" ? "" : selectedCategory,
-      city: location,
+      city: resultCity,
       localOnly,
       query: getEffectiveSearchQuery(query),
     }),
-    [localOnly, location, query, selectedCategory],
+    [localOnly, resultCity, query, selectedCategory],
   );
   const currentSavedSearchKey = getSavedSearchKey(currentSavedSearchInput);
   const canSaveCurrentSearch = Boolean(
@@ -5491,6 +5500,7 @@ function SearchScreen({
   }, [discoveryTiles, onRestoreDiscoveryTile, restoreDiscoveryTileKey]);
 
   function clearBusinessSearch() {
+    setDraft("");
     onClearFilters();
     setIsBusinessSearchOpen(false);
     setIsFilterPanelOpen(false);
@@ -5512,6 +5522,15 @@ function SearchScreen({
     }
   }
 
+  const refreshControl = usePageRefresh(async () => {
+    await onRefresh();
+    if (!showBusinessSearch) {
+      setDiscoveryShuffleSeed(Date.now());
+      setVisibleDiscoveryTileCount(DISCOVERY_TILE_BATCH_SIZE);
+      setSelectedDiscoveryTileIndex(null);
+    }
+  }, isDarkMode, locale);
+
   if (!showBusinessSearch) {
     return (
       <KeyboardAvoidingView
@@ -5522,9 +5541,6 @@ function SearchScreen({
         <View
           style={[
             styles.discoveryStickyHeader,
-            hasTopAnnouncement
-              ? styles.discoveryStickyHeaderWithAnnouncement
-              : null,
             isDarkMode ? styles.darkSafeArea : null,
           ]}
         >
@@ -5560,7 +5576,7 @@ function SearchScreen({
 
         <ScrollView
           automaticallyAdjustKeyboardInsets
-          contentInsetAdjustmentBehavior="automatic"
+          contentInsetAdjustmentBehavior="never"
           contentContainerStyle={[
             styles.screenContent,
             styles.discoveryScrollContent,
@@ -5568,17 +5584,7 @@ function SearchScreen({
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           onScroll={handleDiscoveryScroll}
-          refreshControl={
-            <RefreshControl
-              onRefresh={() => {
-                setDiscoveryShuffleSeed(Date.now());
-                setVisibleDiscoveryTileCount(DISCOVERY_TILE_BATCH_SIZE);
-                setSelectedDiscoveryTileIndex(null);
-              }}
-              refreshing={false}
-              tintColor={isDarkMode ? "#E5E5EA" : "#111111"}
-            />
-          }
+          refreshControl={refreshControl}
           scrollEventThrottle={120}
           style={styles.screen}
           showsVerticalScrollIndicator={false}
@@ -5592,7 +5598,7 @@ function SearchScreen({
           {!isDataReady ? (
             <View style={[styles.loadingCard, isDarkMode ? styles.darkSettingRow : null]}>
               <Text style={[styles.loadingTitle, isDarkMode ? styles.darkText : null]}>
-                {loadingText}
+                {searching ? (locale === "uk" ? "Шукаємо… " : "Searching… ") + query : loadingText}
               </Text>
               <Text style={[styles.loadingLine, isDarkMode ? styles.darkLoadingLine : null]} />
               <Text style={[styles.loadingLineShort, isDarkMode ? styles.darkLoadingLine : null]} />
@@ -5616,117 +5622,122 @@ function SearchScreen({
             </Text>
           )}
         </ScrollView>
-        <DiscoveryPostViewer
-          initialIndex={selectedDiscoveryTileIndex ?? 0}
-          isDarkMode={isDarkMode}
-          labels={labels}
-          onBusinessPress={onOpenBusinessFromDiscovery}
-          onClose={() => setSelectedDiscoveryTileIndex(null)}
-          onEndReached={loadMoreDiscoveryTiles}
-          onShareContent={onShareContent}
-          tiles={visibleDiscoveryTiles}
-          visible={selectedDiscoveryTileIndex !== null}
-        />
+        {selectedDiscoveryTileIndex !== null && (
+          <DiscoveryPostViewer
+            initialIndex={selectedDiscoveryTileIndex}
+            isDarkMode={isDarkMode}
+            labels={labels}
+            onBusinessPress={onOpenBusinessFromDiscovery}
+            onClose={() => setSelectedDiscoveryTileIndex(null)}
+            onEndReached={loadMoreDiscoveryTiles}
+            onShareContent={onShareContent}
+            tiles={visibleDiscoveryTiles}
+          />
+        )}
       </KeyboardAvoidingView>
     );
   }
 
   return (
     <ScrollView
-      contentContainerStyle={[
-        styles.screenContent,
-        styles.searchScreenContent,
-        hasTopAnnouncement ? styles.searchScreenContentWithAnnouncement : null,
-      ]}
+      refreshControl={refreshControl}
+      contentContainerStyle={styles.screenContent}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       style={styles.screen}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.searchModeHeader}>
-        <Text style={[styles.searchModeTitle, isDarkMode ? styles.darkText : null]}>
-          {labels.businessSearch}
-        </Text>
-        <Pressable
-          accessibilityLabel={labels.close}
-          accessibilityRole="button"
-          onPress={clearBusinessSearch}
-          style={[
-            styles.modalCloseButton,
-            isDarkMode ? styles.darkSettingRow : null,
-          ]}
-        >
-          <X
-            color={isDarkMode ? "#E5E5EA" : "#111111"}
-            size={19}
-            strokeWidth={2.7}
-          />
-        </Pressable>
-      </View>
-
       <View style={styles.searchCompactPanel}>
-        <View style={[styles.searchKeywordRow, isDarkMode ? styles.darkInput : null]}>
-          <Search
-            color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
-            size={19}
-            strokeWidth={2.7}
-          />
-          <TextInput
-            autoCapitalize="none"
-            onChangeText={setQuery}
-            placeholder={labels.searchPlaceholder}
-            placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-            ref={searchInputRef}
-            style={[
-              styles.searchKeywordInput,
-              isDarkMode ? styles.darkText : null,
-            ]}
-            value={query}
-          />
-          {query.trim() ? (
+        <View style={styles.searchInputRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={labels.discover}
+            onPress={clearBusinessSearch} style={styles.searchBackButton}>
+            <ChevronLeft color={isDarkMode ? brand.lilac : brand.ink} size={24} />
+          </Pressable>
+          <View style={[styles.searchKeywordRow, isDarkMode && styles.darkInput]}>
+            <TextInput
+              accessibilityLabel={labels.businessSearch}
+              autoCapitalize="none"
+              onChangeText={value => { setDraft(value); if (!value.trim()) setQuery(""); }}
+              maxLength={500}
+              returnKeyType="search"
+              onSubmitEditing={event => submitQuery(event.nativeEvent.text)}
+              placeholder={labels.searchPlaceholder}
+              placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+              ref={searchInputRef}
+              style={[
+                styles.searchKeywordInput,
+                isDarkMode ? styles.darkText : null,
+              ]}
+              value={draft}
+            />
+            {draft.trim() ? (
+              <Pressable
+                accessibilityLabel={locale === "uk" ? "Очистити запит" : "Clear query"}
+                accessibilityRole="button"
+                onPress={() => { setDraft(""); setQuery(""); }}
+                style={styles.searchInlineIconButton}
+              >
+                <X
+                  color={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+                  size={17}
+                  strokeWidth={2.7}
+                />
+              </Pressable>
+            ) : null}
             <Pressable
-              accessibilityLabel={labels.close}
+              accessibilityLabel={labels.settings}
               accessibilityRole="button"
-              onPress={() => setQuery("")}
-              style={styles.searchInlineIconButton}
+              onPress={() => setIsFilterPanelOpen((current) => !current)}
+              style={[
+                styles.searchFilterIconButton,
+                isDarkMode ? styles.darkIconBox : null,
+                hasSecondaryFilters ? styles.searchFilterIconButtonActive : null,
+                hasSecondaryFilters && isDarkMode
+                  ? styles.darkSearchFilterIconButtonActive
+                  : null,
+              ]}
             >
-              <X
-                color={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-                size={17}
-                strokeWidth={2.7}
+              <SlidersHorizontal
+                color={
+                  hasSecondaryFilters
+                    ? isDarkMode
+                      ? "#111111"
+                      : "#FFFFFF"
+                    : isDarkMode
+                      ? "#E5E5EA"
+                      : "#111111"
+                }
+                size={18}
+                strokeWidth={2.8}
               />
             </Pressable>
-          ) : null}
-          <Pressable
-            accessibilityLabel={labels.settings}
-            accessibilityRole="button"
-            onPress={() => setIsFilterPanelOpen((current) => !current)}
-            style={[
-              styles.searchFilterIconButton,
-              isDarkMode ? styles.darkIconBox : null,
-              hasSecondaryFilters ? styles.searchFilterIconButtonActive : null,
-              hasSecondaryFilters && isDarkMode
-                ? styles.darkSearchFilterIconButtonActive
-                : null,
-            ]}
-          >
-            <SlidersHorizontal
-              color={
-                hasSecondaryFilters
-                  ? isDarkMode
-                    ? "#111111"
-                    : "#FFFFFF"
-                  : isDarkMode
-                    ? "#E5E5EA"
-                    : "#111111"
-              }
-              size={18}
-              strokeWidth={2.8}
-            />
-          </Pressable>
+          </View>
         </View>
 
-        {searchSuggestions.length && !showSearchRecovery ? (
+        <View style={styles.searchPlaceRow}>
+          <LocationPicker
+            compact
+            allowAll
+            isDarkMode={isDarkMode}
+            isResolvingCurrentLocation={isResolvingCurrentLocation}
+            labels={labels}
+            onChange={city => {
+              if (smartAnswer?.subject && draft === query) setQuery(smartAnswer.subject);
+              setLocation(city);
+            }}
+            onUseCurrentLocation={async () => {
+              const city = await onUseCurrentLocation();
+              if (city && smartAnswer?.subject && draft === query) setQuery(smartAnswer.subject);
+              return city;
+            }}
+            placeholder={labels.city}
+            showMyLocation
+            value={resultCity}
+          />
+          <PrimaryButton label={locale === "uk" ? "Знайти" : "Search"}
+            disabled={!draft.trim() || (searching && draft.trim() === query)} onPress={() => submitQuery(draft)} />
+        </View>
+        {!smartAnswer && searchSuggestions.length > 0 && !showSearchRecovery ? (
           <View style={styles.searchSuggestions}>
             <Text
               style={[
@@ -5776,19 +5787,6 @@ function SearchScreen({
 
         {isFilterPanelOpen ? (
           <View style={[styles.searchFilterPanel, isDarkMode ? styles.darkCard : null]}>
-            <Field isDarkMode={isDarkMode} label={labels.location}>
-              <LocationPicker
-                allowAll
-                isDarkMode={isDarkMode}
-                isResolvingCurrentLocation={isResolvingCurrentLocation}
-                labels={labels}
-                onChange={setLocation}
-                onUseCurrentLocation={onUseCurrentLocation}
-                placeholder={labels.city}
-                showMyLocation
-                value={location}
-              />
-            </Field>
             <Field isDarkMode={isDarkMode} label={labels.category}>
               <CategoryPicker
                 allowAll
@@ -5817,7 +5815,7 @@ function SearchScreen({
       {hasBusinessSearchIntent ? (
         <View style={styles.resultsHeader}>
           <Text style={[styles.sectionTitle, styles.resultsTitle, isDarkMode ? styles.darkText : null]}>
-            {labels.find}
+            {hasRelatedResults ? (locale === "uk" ? "Схожі бізнеси" : "Related businesses") : (locale === "uk" ? "Результати" : "Results")}
           </Text>
           {canSaveCurrentSearch ? (
             <Pressable
@@ -5845,21 +5843,8 @@ function SearchScreen({
               />
             </Pressable>
           ) : null}
-          <Pressable
-            accessibilityLabel={labels.discover}
-            accessibilityRole="button"
-            hitSlop={2}
-            onPress={clearBusinessSearch}
-            style={[styles.resultsActionButton, isDarkMode ? styles.darkSettingRow : null]}
-          >
-            <Compass
-              color={isDarkMode ? "#E5E5EA" : "#111111"}
-              size={18}
-              strokeWidth={2.7}
-            />
-          </Pressable>
           <Text style={[styles.resultCount, isDarkMode ? styles.darkBadge : null]}>
-            {resultCountLabel}
+            {searching ? "…" : resultCountLabel}
           </Text>
         </View>
       ) : null}
@@ -5870,30 +5855,29 @@ function SearchScreen({
         </Text>
       ) : null}
 
-      {!hasBusinessSearchIntent ? (
-        <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
-          <Search
-            color={isDarkMode ? "#E5E5EA" : "#111111"}
-            size={26}
-            strokeWidth={2.7}
-          />
-          <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
-            {labels.searchBusinesses}
+      {!hasBusinessSearchIntent ? null : smartAnswer?.status === "location" ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.sectionTitle, isDarkMode && styles.darkText]}>
+          {locale === "uk" ? "У якому місті шукаємо?" : "Which city should we search?"}
+        </Text>
+      ) : smartAnswer?.status === "clarify" ? (
+        <Text style={[styles.mutedText, isDarkMode && styles.darkMutedText]}>
+          {locale === "uk" ? "Що саме ви шукаєте?" : "What would you like to find?"}
+        </Text>
+      ) : !isDataReady || searching ? (
+        <View style={[styles.loadingCard, styles.searchLoadingRow, isDarkMode && styles.darkSettingRow]}>
+          <ActivityIndicator color={isDarkMode ? brand.yellow : brand.ink} />
+          <Text accessibilityLiveRegion="polite" style={[styles.flex, styles.loadingTitle, isDarkMode && styles.darkText]}>
+            {searching ? (locale === "uk" ? "Шукаємо… " : "Searching… ") + query : loadingText}
           </Text>
-          <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
-            {labels.searchStartHint}
-          </Text>
-        </View>
-      ) : !isDataReady ? (
-        <View style={[styles.loadingCard, isDarkMode ? styles.darkSettingRow : null]}>
-          <Text style={[styles.loadingTitle, isDarkMode ? styles.darkText : null]}>
-            {loadingText}
-          </Text>
-          <Text style={[styles.loadingLine, isDarkMode ? styles.darkLoadingLine : null]} />
-          <Text style={[styles.loadingLineShort, isDarkMode ? styles.darkLoadingLine : null]} />
         </View>
       ) : results.length > 0 ? (
         <>
+          {hasRelatedResults && (
+            <Text style={[styles.relatedResultsHint, isDarkMode && styles.darkMutedText]}>
+              {locale === "uk" ? "Точного збігу немає. Наявність можна уточнити напряму."
+                : "No exact match. Contact these businesses to check availability."}
+            </Text>
+          )}
           {results.map((business, index) => (
             <BusinessCard
               business={business}
@@ -6014,7 +5998,13 @@ function SearchScreen({
           {labels.noResults}
         </Text>
       )}
-      {isDataReady && hasBusinessSearchIntent && canSaveCurrentSearch && !results.length ? (
+      {smartAnswer?.canSearchGoogle && (
+        <GoogleSearchResults key={JSON.stringify([query, location, gpsPoint, selectedCategory, localOnly, locale])}
+          input={{ query, city: location || smartAnswer.place, point: gpsPoint, locale, localOnly,
+            category: selectedCategory === "all" ? undefined : selectedCategory }}
+          place={smartAnswer.place} dark={isDarkMode} />
+      )}
+      {isDataReady && !searching && smartAnswer?.status !== "location" && hasBusinessSearchIntent && canSaveCurrentSearch && (!results.length || (smartAnswer && !smartAnswer.matches.length)) ? (
         <View style={[
           styles.askCommunityAction,
           showSearchRecovery ? styles.askCommunityActionWithRecovery : null,
@@ -6043,6 +6033,7 @@ function DiscoveryTileCard({
 
   return (
     <Pressable
+      testID={`discovery-tile-${tile.key}`}
       accessibilityLabel={tile.title}
       accessibilityRole="button"
       onPress={onPress}
@@ -6071,7 +6062,6 @@ function DiscoveryPostViewer({
   onEndReached,
   onShareContent,
   tiles,
-  visible,
 }: {
   initialIndex: number;
   isDarkMode: boolean;
@@ -6081,12 +6071,13 @@ function DiscoveryPostViewer({
   onEndReached: () => void;
   onShareContent: (entry: ContentDetailEntry) => Promise<void>;
   tiles: DiscoveryTile[];
-  visible: boolean;
 }) {
-  const [isCaptionScrollActive, setIsCaptionScrollActive] = useState(false);
-  const [scrollHintIndex, setScrollHintIndex] = useState<number | null>(null);
-  const wasVisibleRef = useRef(false);
-  const safeInitialIndex = Math.max(0, Math.min(initialIndex, tiles.length - 1));
+  const [pageHeight, setPageHeight] = useState(0);
+  const currentIndex = useRef(initialIndex);
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 51 }).current;
+  const rememberVisiblePost = useRef(({ viewableItems }: { viewableItems: { index?: number | null }[] }) => {
+    if (viewableItems[0]?.index != null) currentIndex.current = viewableItems[0].index;
+  }).current;
   const horizontalCloseResponder = useMemo(
     () =>
       PanResponder.create({
@@ -6105,28 +6096,6 @@ function DiscoveryPostViewer({
     [onClose],
   );
 
-  useEffect(() => {
-    if (!visible) {
-      setIsCaptionScrollActive(false);
-    }
-  }, [visible]);
-
-  useEffect(() => {
-    if (visible && !wasVisibleRef.current) {
-      setScrollHintIndex(safeInitialIndex < tiles.length - 1 ? safeInitialIndex : null);
-    }
-
-    if (!visible) {
-      setScrollHintIndex(null);
-    }
-
-    wasVisibleRef.current = visible;
-  }, [safeInitialIndex, tiles.length, visible]);
-
-  if (!visible || !tiles.length) {
-    return null;
-  }
-
   return (
     <View
       {...horizontalCloseResponder.panHandlers}
@@ -6135,43 +6104,49 @@ function DiscoveryPostViewer({
         isDarkMode ? styles.darkSafeArea : null,
       ]}
     >
-      <FlatList
-        data={tiles}
-        decelerationRate="fast"
-        getItemLayout={(_, index) => ({
-          index,
-          length: DISCOVERY_VIEWER_HEIGHT,
-          offset: DISCOVERY_VIEWER_HEIGHT * index,
-        })}
-        initialScrollIndex={safeInitialIndex}
-        keyExtractor={(tile) => tile.key}
-        onEndReached={onEndReached}
-        onEndReachedThreshold={0.65}
-        onScrollBeginDrag={() => {
-          setScrollHintIndex(null);
-        }}
-        pagingEnabled
-        renderItem={({ index, item }) => (
-          <DiscoveryViewerPost
-            isDarkMode={isDarkMode}
-            labels={labels}
-            onBusinessPress={() => onBusinessPress(item.business, item.key)}
-            onClose={onClose}
-            onCaptionScrollActiveChange={setIsCaptionScrollActive}
-            onShare={() => {
-              void onShareContent({
-                business: item.business,
-                item: item.item,
-              });
-            }}
-            showScrollHint={index === scrollHintIndex}
-            tile={item}
+      <View style={styles.discoveryPagerViewport}
+        onLayout={event => setPageHeight(event.nativeEvent.layout.height)}>
+        {pageHeight > 0 && tiles.length > 0 && (
+          <FlatList
+            key={pageHeight}
+            data={tiles}
+            bounces={false}
+            contentInsetAdjustmentBehavior="never"
+            disableIntervalMomentum
+            onViewableItemsChanged={rememberVisiblePost}
+            viewabilityConfig={viewabilityConfig}
+            decelerationRate="fast"
+            getItemLayout={(_, index) => ({
+              index,
+              length: pageHeight,
+              offset: pageHeight * index,
+            })}
+            initialScrollIndex={Math.min(currentIndex.current, tiles.length - 1)}
+            keyExtractor={(tile) => tile.key}
+            onEndReached={onEndReached}
+            onEndReachedThreshold={0.65}
+            pagingEnabled
+            renderItem={({ item }) => (
+              <DiscoveryViewerPost
+                isDarkMode={isDarkMode}
+                labels={labels}
+                onBusinessPress={() => onBusinessPress(item.business, item.key)}
+                onClose={onClose}
+                pageHeight={pageHeight}
+                onShare={() => {
+                  void onShareContent({
+                    business: item.business,
+                    item: item.item,
+                  });
+                }}
+                tile={item}
+              />
+            )}
+            showsVerticalScrollIndicator={false}
+            snapToInterval={pageHeight}
           />
         )}
-        scrollEnabled={!isCaptionScrollActive}
-        showsVerticalScrollIndicator={false}
-        snapToAlignment="start"
-      />
+      </View>
     </View>
   );
 }
@@ -6180,25 +6155,22 @@ function DiscoveryViewerPost({
   isDarkMode,
   labels,
   onBusinessPress,
-  onCaptionScrollActiveChange,
+  pageHeight,
   onClose,
   onShare,
-  showScrollHint,
   tile,
 }: {
   isDarkMode: boolean;
   labels: Record<string, string>;
   onBusinessPress: () => void;
-  onCaptionScrollActiveChange: (isActive: boolean) => void;
+  pageHeight: number;
   onClose: () => void;
   onShare: () => void;
-  showScrollHint: boolean;
   tile: DiscoveryTile;
 }) {
   const [hasLogoError, setHasLogoError] = useState(false);
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
-  const [descriptionLineCount, setDescriptionLineCount] = useState(0);
-  const scrollHintAnimation = useRef(new Animated.Value(0)).current;
+
   const logoUrl = getRenderableImageUrl(
     tile.business.logoUrl,
     imageOptimizationPresets.logo,
@@ -6223,93 +6195,13 @@ function DiscoveryViewerPost({
     ? getWebsiteUrl(tile.item.linkUrl)
     : null;
   const locationUrl = getAddressUrl(tile.item.location, tile.business.city);
-  const likelyLongDescription = description.length > 140;
-  const hasLongDescription = likelyLongDescription || descriptionLineCount > 2;
-  const hasExtraDetails =
-    metaItems.length > 2 || Boolean(tile.item.linkUrl && contentLinkUrl && metaItems.length >= 2);
-  const canExpandCaption = hasLongDescription || hasExtraDetails;
-  const isCaptionOpen = isCaptionExpanded && canExpandCaption;
-  const visibleMetaItems = isCaptionOpen
-    ? metaItems
-    : canExpandCaption
-      ? metaItems.slice(0, 2)
-      : metaItems;
-  const hiddenMetaCount =
-    canExpandCaption && !isCaptionOpen
-      ? metaItems.length - visibleMetaItems.length
-      : 0;
-  const shouldShowLink =
-    Boolean(tile.item.linkUrl && contentLinkUrl) &&
-    (isCaptionOpen || visibleMetaItems.length < 2 || !canExpandCaption);
-
-  useEffect(() => {
-    if (!showScrollHint || isCaptionOpen) {
-      scrollHintAnimation.stopAnimation();
-      scrollHintAnimation.setValue(0);
-      return;
-    }
-
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(scrollHintAnimation, {
-          duration: 620,
-          easing: Easing.inOut(Easing.cubic),
-          toValue: 1,
-          useNativeDriver: true,
-        }),
-        Animated.timing(scrollHintAnimation, {
-          duration: 620,
-          easing: Easing.inOut(Easing.cubic),
-          toValue: 0,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-
-    animation.start();
-
-    return () => {
-      animation.stop();
-      scrollHintAnimation.setValue(0);
-    };
-  }, [isCaptionOpen, scrollHintAnimation, showScrollHint]);
-
-  function toggleCaption() {
-    if (!canExpandCaption) {
-      return;
-    }
-
-    setIsCaptionExpanded((current) => {
-      const next = !current;
-
-      if (!next) {
-        onCaptionScrollActiveChange(false);
-      }
-
-      return next;
-    });
-  }
-
-  function setCaptionTextScrollActive(isActive: boolean) {
-    if (isCaptionOpen) {
-      onCaptionScrollActiveChange(isActive);
-    }
-  }
-
-  function renderCaptionDetails(isCompact = false) {
+  const hasDetails = Boolean(description || metaItems.length || contentLinkUrl);
+  function renderCaptionDetails(isCompact: boolean) {
     return (
       <>
         {description ? (
           <Text
-            numberOfLines={
-              hasLongDescription && !isCaptionOpen ? 2 : undefined
-            }
-            onTextLayout={(event) => {
-              const nextLineCount = event.nativeEvent.lines.length;
-              setDescriptionLineCount((currentLineCount) =>
-                Math.max(currentLineCount, nextLineCount),
-              );
-            }}
+            numberOfLines={isCompact ? 2 : undefined}
             style={[
               styles.discoveryViewerText,
               isDarkMode ? styles.darkMutedText : null,
@@ -6318,37 +6210,9 @@ function DiscoveryViewerPost({
             {description}
           </Text>
         ) : null}
-        {showScrollHint && isCompact ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.discoveryViewerScrollHint,
-              {
-                opacity: scrollHintAnimation.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.62, 1],
-                }),
-                transform: [
-                  {
-                    translateY: scrollHintAnimation.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0, 7],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          >
-            <ChevronDown
-              color={isDarkMode ? "#F5F5F7" : "#111111"}
-              size={20}
-              strokeWidth={3}
-            />
-          </Animated.View>
-        ) : null}
         {!isCompact && metaItems.length ? (
           <View style={styles.discoveryViewerMetaRow}>
-            {visibleMetaItems.map((meta, index) => {
+            {metaItems.map((meta, index) => {
               const isLocation = meta === tile.item.location && locationUrl;
 
               if (isLocation) {
@@ -6392,22 +6256,9 @@ function DiscoveryViewerPost({
                 </Text>
               );
             })}
-            {hiddenMetaCount > 0 ? (
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.discoveryViewerMetaChip,
-                  styles.discoveryViewerMetaText,
-                  isDarkMode ? styles.darkBadge : null,
-                  isDarkMode ? styles.darkText : null,
-                ]}
-              >
-                +{hiddenMetaCount}
-              </Text>
-            ) : null}
           </View>
         ) : null}
-        {!isCompact && shouldShowLink && contentLinkUrl ? (
+        {!isCompact && contentLinkUrl ? (
           <Pressable
             accessibilityRole="link"
             onPress={(event) => {
@@ -6440,7 +6291,7 @@ function DiscoveryViewerPost({
   }
 
   return (
-    <View style={styles.discoveryViewerPage}>
+    <View style={[styles.discoveryViewerPage, { height: pageHeight }]} testID="discovery-post-page">
       <View style={styles.discoveryViewerHeader}>
         <Pressable
           accessibilityLabel={tile.business.name}
@@ -6514,83 +6365,38 @@ function DiscoveryViewerPost({
         />
       </View>
 
-      <View
-        style={[
-          styles.discoveryViewerCaption,
-          showScrollHint && !isCaptionOpen
-            ? styles.discoveryViewerCaptionWithHint
-            : null,
-          isCaptionOpen ? styles.discoveryViewerCaptionExpanded : null,
-          isCaptionOpen && isDarkMode
-            ? styles.darkDiscoveryViewerCaptionExpanded
-            : null,
-        ]}
-      >
-        <Pressable
-          accessibilityLabel={tile.title}
-          accessibilityRole={canExpandCaption ? "button" : undefined}
-          onPress={canExpandCaption ? toggleCaption : undefined}
-          style={styles.discoveryViewerTitleRow}
-        >
-          <Text
-            numberOfLines={isCaptionOpen ? 3 : 1}
-            style={[
-              styles.discoveryViewerTitle,
-              isDarkMode ? styles.darkText : null,
-            ]}
-          >
+      <Pressable accessibilityRole={hasDetails ? "button" : undefined} accessibilityLabel={tile.title}
+        testID="discovery-caption" accessibilityHint={hasDetails ? labels.readMore : undefined} disabled={!hasDetails}
+        onPress={() => setIsCaptionExpanded(true)} style={styles.discoveryViewerCaption}>
+        <View style={styles.discoveryViewerTitleRow}>
+          <Text numberOfLines={1} style={[styles.discoveryViewerTitle, isDarkMode && styles.darkText]}>
             {tile.title}
           </Text>
-          {canExpandCaption ? (
-            <View
-              style={[
-                styles.discoveryViewerCaptionToggle,
-                isDarkMode ? styles.darkIconBox : null,
-              ]}
-            >
-              {isCaptionOpen ? (
-                <ChevronUp
-                  color={isDarkMode ? "#E5E5EA" : "#111111"}
-                  size={15}
-                  strokeWidth={3}
-                />
-              ) : (
-                <ChevronDown
-                  color={isDarkMode ? "#E5E5EA" : "#111111"}
-                  size={15}
-                  strokeWidth={3}
-                />
-              )}
+          {hasDetails ? <ChevronUp color={isDarkMode ? brand.lilac : brand.ink} size={18} /> : null}
+        </View>
+        {renderCaptionDetails(true)}
+      </Pressable>
+      {isCaptionExpanded && (
+        <Modal animationType="fade" transparent visible onRequestClose={() => setIsCaptionExpanded(false)}>
+          <View style={styles.modalBackdrop}>
+            <Pressable accessibilityLabel={labels.close} accessibilityRole="button"
+              style={styles.modalDismissLayer} onPress={() => setIsCaptionExpanded(false)} />
+            <View accessibilityViewIsModal style={[styles.captionDetailsSheet, isDarkMode && styles.darkCard]}>
+              <View style={styles.discoveryViewerTitleRow}>
+                <Text accessibilityRole="header" style={[styles.discoveryViewerTitle, isDarkMode && styles.darkText]}>{tile.title}</Text>
+                <Pressable accessibilityLabel={labels.close} accessibilityRole="button"
+                  onPress={() => setIsCaptionExpanded(false)} testID="discovery-caption-close"
+                  style={[styles.iconActionButton, isDarkMode && styles.darkIconBox]}>
+                  <X size={18} color={isDarkMode ? brand.lilac : brand.ink} />
+                </Pressable>
+              </View>
+              <ScrollView bounces={false} contentContainerStyle={styles.discoveryViewerCaptionScrollContent}>
+                {renderCaptionDetails(false)}
+              </ScrollView>
             </View>
-          ) : null}
-        </Pressable>
-
-        {isCaptionOpen ? (
-          <ScrollView
-            contentContainerStyle={styles.discoveryViewerCaptionScrollContent}
-            nestedScrollEnabled
-            onMomentumScrollEnd={() => setCaptionTextScrollActive(false)}
-            onScrollBeginDrag={() => setCaptionTextScrollActive(true)}
-            onScrollEndDrag={() => setCaptionTextScrollActive(false)}
-            onTouchCancel={() => setCaptionTextScrollActive(false)}
-            onTouchEnd={() => setCaptionTextScrollActive(false)}
-            onTouchStart={() => setCaptionTextScrollActive(true)}
-            scrollEnabled
-            showsVerticalScrollIndicator
-            style={styles.discoveryViewerCaptionScroll}
-          >
-            {renderCaptionDetails(false)}
-          </ScrollView>
-        ) : (
-          <Pressable
-            accessibilityRole={canExpandCaption ? "button" : undefined}
-            onPress={canExpandCaption ? toggleCaption : undefined}
-            style={styles.discoveryViewerCaptionScrollContent}
-          >
-            {renderCaptionDetails(true)}
-          </Pressable>
-        )}
-      </View>
+          </View>
+        </Modal>
+      )}
     </View>
   );
 }
@@ -6897,6 +6703,7 @@ function getLocalEventWeekend(now: Date, locale: Locale) {
 }
 
 function EventsScreen({
+  onRefresh,
   businesses,
   canViewContacts,
   isDataReady,
@@ -6913,6 +6720,7 @@ function EventsScreen({
   eventBusyId,
   setLocation,
 }: {
+  onRefresh: () => Promise<void>;
   businesses: Business[];
   canViewContacts: boolean;
   isDataReady: boolean;
@@ -6929,6 +6737,7 @@ function EventsScreen({
   eventBusyId: string | null;
   setLocation: (value: string) => void;
 }) {
+  const refreshControl = usePageRefresh(onRefresh, isDarkMode, locale);
   const [filter, setFilter] = useState<"all" | "weekend" | "saved">("all");
   const activeFilter = filter === "saved" && !canViewContacts ? "all" : filter;
   const uk = locale === "uk";
@@ -6938,7 +6747,7 @@ function EventsScreen({
 
   if (!isDataReady) {
     return (
-      <KeyboardAwareScreen>
+      <KeyboardAwareScreen refreshControl={refreshControl}>
         <View style={styles.eventsHeader}>
           <Text style={[styles.searchModeTitle, isDarkMode ? styles.darkText : null]}>
             {labels.events}
@@ -7061,7 +6870,7 @@ function EventsScreen({
   }
 
   return (
-    <KeyboardAwareScreen>
+    <KeyboardAwareScreen refreshControl={refreshControl}>
       <View style={styles.eventsHeader}>
         <Text accessibilityRole="header" style={[styles.searchModeTitle, isDarkMode ? styles.darkText : null]}>
           {labels.events}
@@ -7187,6 +6996,7 @@ function PersonalDiscoveryCard({
 }
 
 function HomeScreen({
+  onRefresh,
   businesses,
   feedPosts,
   hasTopAnnouncement,
@@ -7203,6 +7013,7 @@ function HomeScreen({
   onFeedPostPress,
   onOpenEvents,
   onOpenFeed,
+  onStartSearch,
   onOpenSearch,
   onCategoryPress,
   onScrollOffsetChange,
@@ -7215,6 +7026,7 @@ function HomeScreen({
   session,
   weeklyTrendingBusinessScores,
 }: {
+  onRefresh: () => Promise<void>;
   businesses: Business[];
   feedPosts: MobileFeedPost[];
   personalDiscovery?: ReactNode;
@@ -7241,6 +7053,7 @@ function HomeScreen({
   ) => void;
   onOpenEvents: () => void;
   onOpenFeed: () => void;
+  onStartSearch: () => void;
   onOpenSearch: () => void;
   onCategoryPress: (categorySlug: string) => void;
   onScrollOffsetChange: (offset: number) => void;
@@ -7252,6 +7065,7 @@ function HomeScreen({
   session: Session | null;
   weeklyTrendingBusinessScores: Map<string, number>;
 }) {
+  const refreshControl = usePageRefresh(onRefresh, isDarkMode, locale);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const homeCopy = getHomeCopy(locale);
 
@@ -7368,6 +7182,7 @@ function HomeScreen({
 
   return (
     <ScrollView
+      refreshControl={refreshControl}
       contentContainerStyle={[
         styles.screenContent,
         styles.homeScreenContent,
@@ -7385,11 +7200,14 @@ function HomeScreen({
       style={styles.screen}
       showsVerticalScrollIndicator={false}
     >
-      <Text style={[styles.homeBrand, isDarkMode ? styles.darkText : null]}>
-        Kolo
-      </Text>
+      <Image accessibilityLabel="Kolo" accessibilityRole="image" resizeMode="contain"
+        source={require("./assets/kolo-splash.png")} style={[styles.homeBrand, { tintColor: isDarkMode ? brand.yellow : brand.ink }]} />
 
-      <RoboBroCampaignCard isDarkMode={isDarkMode} locale={locale} placement="home" />
+      <BrandPressable accessibilityRole="button" onPress={onStartSearch}
+        style={[styles.homeSearchButton, { marginHorizontal: 14 }, isDarkMode && styles.darkCard]}>
+        <Search color={isDarkMode ? brand.yellow : brand.ink} size={21} />
+        <Text style={[styles.homeSearchTitle, isDarkMode && styles.darkText]}>{labels.searchPlaceholder}</Text>
+      </BrandPressable>
 
       {storyBusinesses.length ? (
         <ScrollView
@@ -7748,6 +7566,7 @@ function HomeScreen({
           ))}
         </HomeRail>
       ) : null}
+      <RoboBroCampaignCard isDarkMode={isDarkMode} locale={locale} placement="home" />
     </ScrollView>
   );
 }
@@ -7782,11 +7601,8 @@ function HomeLoadingScreen({
       style={styles.screen}
       showsVerticalScrollIndicator={false}
     >
-      <Text style={[styles.homeBrand, isDarkMode ? styles.darkText : null]}>
-        Kolo
-      </Text>
-
-      <RoboBroCampaignCard isDarkMode={isDarkMode} locale={locale} placement="home" />
+      <Image accessibilityLabel="Kolo" accessibilityRole="image" resizeMode="contain"
+        source={require("./assets/kolo-splash.png")} style={[styles.homeBrand, { tintColor: isDarkMode ? brand.yellow : brand.ink }]} />
 
       <View style={[styles.homeLoadingHero, isDarkMode ? styles.darkCard : null]}>
         <View style={styles.homeLoadingHeroTopRow}>
@@ -7848,6 +7664,7 @@ function HomeLoadingScreen({
         title={homeCopy.nearbyTitle}
         variant="business"
       />
+      <RoboBroCampaignCard isDarkMode={isDarkMode} locale={locale} placement="home" />
     </ScrollView>
   );
 }
@@ -8346,7 +8163,9 @@ function HomeEmptyRailCard({
 }
 
 function RegisterScreen({
-  activeProfilePanel,
+  step,
+  draft,
+  onDraftChange,
   isDarkMode,
   isSignedIn,
   labels,
@@ -8354,285 +8173,300 @@ function RegisterScreen({
   onProfilePanelChange,
   onSubmit,
 }: {
-  activeProfilePanel?: ProfilePanel;
+  step: RegistrationStep;
+  draft: typeof emptyRegistration;
+  onDraftChange: React.Dispatch<React.SetStateAction<typeof emptyRegistration>>;
   isDarkMode: boolean;
   isSignedIn: boolean;
   labels: Record<string, string>;
   locale: Locale;
-  onProfilePanelChange?: (panel: ProfilePanel) => void;
+  onProfilePanelChange: (panel: ProfilePanel) => void;
   onSubmit: (input: BusinessRegistrationInput) => Promise<void>;
 }) {
-  const [name, setName] = useState("");
-  const [city, setCity] = useState("Ottawa");
-  const [address, setAddress] = useState("");
-  const [description, setDescription] = useState("");
-  const [categorySlug, setCategorySlug] = useState("travel-tours");
-  const [instagram, setInstagram] = useState("");
-  const [keywords, setKeywords] = useState("");
-  const [logo, setLogo] = useState<BusinessLogoInput | null>(null);
-  const [phone, setPhone] = useState("");
-  const [servesAllCanada, setServesAllCanada] = useState(false);
-  const [website, setWebsite] = useState("");
+  const { name, city, address, description, categorySlug, instagram, keywords, logo, phone, servesAllCanada, website } = draft;
+  const stepNumber = step === "addBusiness" ? 1 : step === "businessDescription" ? 2 : 3;
+  const stepTitle = stepNumber === 1 ? labels.businessBasics : stepNumber === 2 ? labels.businessDescription : labels.businessContacts;
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const pendingKeywords = useRef("");
+  const submitInFlight = useRef(false);
+
+  function updateDraft(patch: Partial<typeof emptyRegistration>) {
+    onDraftChange(current => ({ ...current, ...patch }));
+    setSubmitError("");
+    setSubmitted(false);
+  }
 
   async function handleLogoPick() {
     setSubmitError("");
 
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 
-    if (!permission.granted) {
-      setSubmitError(labels.logoPermission);
-      return;
+      if (!permission.granted) {
+        setSubmitError(labels.logoPermission);
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        allowsEditing: true,
+        quality: 0.72,
+      });
+
+      if (result.canceled) {
+        return;
+      }
+
+      const asset = result.assets[0];
+
+      if (!asset?.uri) {
+        return;
+      }
+
+      const normalizedLogo = await normalizePickedUploadImage(asset, {
+        fileNamePrefix: "business-logo",
+        maxEdge: 900,
+        quality: 0.78,
+      });
+
+      onDraftChange(current => ({ ...current, logo: normalizedLogo }));
+    } catch (error) {
+      setSubmitError(getErrorMessage(error));
     }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      allowsEditing: true,
-      quality: 0.72,
-    });
-
-    if (result.canceled) {
-      return;
-    }
-
-    const asset = result.assets[0];
-
-    if (!asset?.uri) {
-      return;
-    }
-
-    const normalizedLogo = await normalizePickedUploadImage(asset, {
-      fileNamePrefix: "business-logo",
-      maxEdge: 900,
-      quality: 0.78,
-    });
-
-    setLogo(normalizedLogo);
-    setSubmitted(false);
   }
 
   async function handleSubmit() {
     setSubmitError("");
     setSubmitted(false);
 
-    if (!name.trim() || !city.trim() || !description.trim()) {
-      setSubmitError(labels.missingBusinessFields);
+    const allKeywords = formatBusinessKeywords(parseBusinessKeywords([keywords, pendingKeywords.current].join(", ")));
+    Keyboard.dismiss();
+    if (step === "addBusiness") {
+      if (!name.trim() || !categorySlug || !city.trim()) {
+        setSubmitError(labels.businessBasicsRequired);
+        return;
+      }
+      onProfilePanelChange("businessDescription");
       return;
     }
-
-    const keywordsValidation = validateRequiredBusinessKeywords(keywords);
-
-    if (!keywordsValidation.ok) {
-      setSubmitError(labels.keywordsRequired);
+    if (step === "businessDescription") {
+      if (!description.trim()) {
+        setSubmitError(labels.descriptionRequired);
+        return;
+      }
+      if (!validateRequiredBusinessKeywords(allKeywords).ok) {
+        setSubmitError(labels.keywordsRequired);
+        return;
+      }
+      updateDraft({ keywords: allKeywords });
+      onProfilePanelChange("businessContacts");
       return;
     }
-
+    if (!name.trim() || !categorySlug || !city.trim()) {
+      onProfilePanelChange("addBusiness");
+      return;
+    }
+    if (!description.trim() || !validateRequiredBusinessKeywords(keywords).ok) {
+      onProfilePanelChange("businessDescription");
+      return;
+    }
     if (isSupabaseConfigured && !isSignedIn) {
-      setSubmitError(labels.signInRequired);
+      onProfilePanelChange("businessSignIn");
       return;
     }
-
+    if (submitInFlight.current) return;
+    submitInFlight.current = true;
     try {
       setIsSubmitting(true);
-      await onSubmit({
-        address,
-        categorySlug,
-        city,
-        description,
-        instagram,
-        keywords: keywordsValidation.value,
-        logo,
-        name,
-        phone,
-        servesAllCanada,
-        website,
-      });
+      await onSubmit({ ...draft, keywords: formatBusinessKeywords(parseBusinessKeywords(keywords)) });
       setSubmitted(true);
     } catch (error) {
       console.error("[kolo:mobile-registration]", error);
       setSubmitError(getErrorMessage(error));
     } finally {
+      submitInFlight.current = false;
       setIsSubmitting(false);
     }
   }
 
   return (
     <KeyboardAwareScreen>
-      {activeProfilePanel && onProfilePanelChange ? (
-        <ProfilePanelTabs
-          activePanel={activeProfilePanel}
-          isDarkMode={isDarkMode}
-          labels={labels}
-          onChange={onProfilePanelChange}
-        />
-      ) : null}
-      <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
-        <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
+      <ProfileBackButton isDarkMode={isDarkMode} labels={labels}
+        destination={stepNumber > 1 ? labels.previous : undefined}
+        onPress={() => onProfilePanelChange(parentProfilePanel(step))} />
+      <View style={styles.businessHeading}>
+        <Text accessibilityRole="header" style={[styles.profileMenuTitle, isDarkMode && styles.darkText]}>
           {labels.addBusiness}
         </Text>
-        <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
-          {labels.registerIntro}
-        </Text>
-        <Field isDarkMode={isDarkMode} label={labels.name}>
-          <TextInput
-            onChangeText={(value) => {
-              setName(value);
-              setSubmitError("");
-            }}
-            placeholder={labels.name}
-            placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-            style={[styles.input, isDarkMode ? styles.darkInput : null]}
-            value={name}
-          />
-        </Field>
-        <Field isDarkMode={isDarkMode} label={labels.category}>
-          <CategoryPicker
-            isDarkMode={isDarkMode}
-            labels={labels}
-            locale={locale}
-            onSelect={setCategorySlug}
-            selectedSlug={categorySlug}
-          />
-        </Field>
-        <Field isDarkMode={isDarkMode} label={labels.city}>
-          <LocationPicker
-            isDarkMode={isDarkMode}
-            labels={labels}
-            onChange={(value) => {
-              setCity(value);
-              setSubmitError("");
-            }}
-            placeholder={labels.city}
-            value={city}
-          />
-        </Field>
-        <View style={[styles.switchRow, isDarkMode ? styles.darkSettingRow : null]}>
-          <Text style={[styles.switchLabel, isDarkMode ? styles.darkText : null]}>
-            {labels.canadaWide}
-          </Text>
-          <Switch
-            onValueChange={setServesAllCanada}
-            thumbColor={servesAllCanada ? "#FFFFFF" : "#111111"}
-            trackColor={{ false: "#E5E5EA", true: "#6E6E73" }}
-            value={servesAllCanada}
-          />
+        <View style={styles.registrationProgress} accessible accessibilityLabel={`${labels.step} ${stepNumber}/3`}>
+          {[1, 2, 3].map(n => <View key={n} style={[
+            styles.registrationSegment, isDarkMode && styles.darkRegistrationSegment,
+            n <= stepNumber && (isDarkMode ? styles.darkRegistrationComplete : styles.registrationComplete),
+          ]} />)}
         </View>
-        <Field isDarkMode={isDarkMode} label={labels.description}>
-          <TextInput
-            multiline
-            onChangeText={(value) => {
-              setDescription(value);
-              setSubmitError("");
-            }}
-            placeholder={labels.description}
-            placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-            style={[
-              styles.input,
-              styles.textArea,
-              isDarkMode ? styles.darkInput : null,
-            ]}
-            value={description}
-          />
-        </Field>
-        <Field isDarkMode={isDarkMode} label={labels.keywords}>
-          <BusinessKeywordInput
-            isDarkMode={isDarkMode}
-            labels={labels}
-            onChange={(value) => {
-              setKeywords(value);
-              setSubmitError("");
-            }}
-            value={keywords}
-          />
-        </Field>
-        <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
-          {labels.contacts}
-        </Text>
-        <Field isDarkMode={isDarkMode} label={labels.phone}>
-          <TextInput
-            keyboardType="phone-pad"
-            onChangeText={setPhone}
-            placeholder={labels.phone}
-            placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-            style={[styles.input, isDarkMode ? styles.darkInput : null]}
-            value={phone}
-          />
-        </Field>
-        <Field isDarkMode={isDarkMode} label={labels.website}>
-          <TextInput
-            autoCapitalize="none"
-            keyboardType="url"
-            onChangeText={setWebsite}
-            placeholder={labels.website}
-            placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-            style={[styles.input, isDarkMode ? styles.darkInput : null]}
-            value={website}
-          />
-        </Field>
-        <Field isDarkMode={isDarkMode} label={labels.instagram}>
-          <TextInput
-            autoCapitalize="none"
-            onChangeText={setInstagram}
-            placeholder={labels.instagram}
-            placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-            style={[styles.input, isDarkMode ? styles.darkInput : null]}
-            value={instagram}
-          />
-        </Field>
-        <Field isDarkMode={isDarkMode} label={labels.address}>
-          <TextInput
-            onChangeText={setAddress}
-            placeholder={labels.address}
-            placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-            style={[styles.input, isDarkMode ? styles.darkInput : null]}
-            value={address}
-          />
-        </Field>
-        <Field isDarkMode={isDarkMode} label={labels.logo}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              void handleLogoPick();
-            }}
-            style={[
-              styles.logoUploadButton,
-              isDarkMode ? styles.darkSettingRow : null,
-            ]}
-          >
-            <View style={[styles.logoUploadPreview, isDarkMode ? styles.darkIconBox : null]}>
-              {logo ? (
-                <Image source={{ uri: logo.uri }} style={styles.logoPreviewImage} />
-              ) : (
-                <Upload
-                  color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
-                  size={24}
-                  strokeWidth={2.5}
-                />
-              )}
-            </View>
-            <View style={styles.flex}>
-              <Text style={[styles.logoUploadTitle, isDarkMode ? styles.darkText : null]}>
-                {logo ? labels.logoSelected : labels.logoUpload}
+      </View>
+      <View style={[styles.card, isDarkMode && styles.darkCard]}>
+        <View style={styles.registrationSectionTitle}>
+          <Text accessibilityRole="header" style={[styles.businessStepTitle, isDarkMode && styles.darkText]}>{stepTitle}</Text>
+          <Text style={[styles.businessStepCount, isDarkMode && styles.darkMutedText]}>{stepNumber}/3</Text>
+        </View>
+        {step === "addBusiness" && (
+          <>
+            <Field isDarkMode={isDarkMode} label={labels.name}>
+              <TextInput
+                onChangeText={value => updateDraft({ name: value })}
+                placeholder={labels.name}
+                placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+                style={[styles.input, isDarkMode ? styles.darkInput : null]}
+                value={name}
+              />
+            </Field>
+            <Field isDarkMode={isDarkMode} label={labels.category}>
+              <CategoryPicker
+                isDarkMode={isDarkMode}
+                labels={labels}
+                locale={locale}
+                onSelect={value => updateDraft({ categorySlug: value })}
+                selectedSlug={categorySlug}
+              />
+            </Field>
+            <Field isDarkMode={isDarkMode} label={labels.city}>
+              <LocationPicker
+                isDarkMode={isDarkMode}
+                labels={labels}
+                onChange={value => updateDraft({ city: value })}
+                placeholder={labels.city}
+                value={city}
+              />
+            </Field>
+            <View style={[styles.switchRow, isDarkMode ? styles.darkSettingRow : null]}>
+              <Text style={[styles.switchLabel, isDarkMode ? styles.darkText : null]}>
+                {labels.canadaWide}
               </Text>
-              <Text style={[styles.logoUploadHint, isDarkMode ? styles.darkMutedText : null]}>
-                {logo?.fileName ?? labels.logoHint}
-              </Text>
+              <Switch
+                onValueChange={value => updateDraft({ servesAllCanada: value })}
+                thumbColor={servesAllCanada ? "#FFFFFF" : "#111111"}
+                trackColor={{ false: "#E5E5EA", true: "#6E6E73" }}
+                value={servesAllCanada}
+              />
             </View>
-          </Pressable>
-        </Field>
-        <PrimaryButton
-          label={labels.submit}
-          disabled={isSubmitting}
-          onPress={() => {
-            void handleSubmit();
-          }}
-        />
+          </>
+        )}
+        {step === "businessDescription" && (
+          <>
+            <Field isDarkMode={isDarkMode} label={labels.description}>
+              <TextInput
+                multiline
+                onChangeText={value => updateDraft({ description: value })}
+                placeholder={labels.description}
+                placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+                style={[
+                  styles.input,
+                  styles.textArea,
+                  isDarkMode ? styles.darkInput : null,
+                ]}
+                value={description}
+              />
+            </Field>
+            <Field isDarkMode={isDarkMode} label={labels.keywords}>
+              <BusinessKeywordInput
+                onDraftChange={value => { pendingKeywords.current = value; }}
+                isDarkMode={isDarkMode}
+                labels={labels}
+                onChange={value => updateDraft({ keywords: value })}
+                value={keywords}
+              />
+            </Field>
+          </>
+        )}
+        {step === "businessContacts" && (
+          <>
+            <Text style={[styles.mutedText, isDarkMode && styles.darkMutedText]}>{labels.businessContactsHint}</Text>
+            <Field isDarkMode={isDarkMode} label={labels.phone}>
+              <TextInput
+                keyboardType="phone-pad"
+                onChangeText={value => updateDraft({ phone: value })}
+                placeholder={labels.phone}
+                placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+                style={[styles.input, isDarkMode ? styles.darkInput : null]}
+                value={phone}
+              />
+            </Field>
+            <Field isDarkMode={isDarkMode} label={labels.website}>
+              <TextInput
+                autoCapitalize="none"
+                keyboardType="url"
+                onChangeText={value => updateDraft({ website: value })}
+                placeholder={labels.website}
+                placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+                style={[styles.input, isDarkMode ? styles.darkInput : null]}
+                value={website}
+              />
+            </Field>
+            <Field isDarkMode={isDarkMode} label={labels.instagram}>
+              <TextInput
+                autoCapitalize="none"
+                onChangeText={value => updateDraft({ instagram: value })}
+                placeholder={labels.instagram}
+                placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+                style={[styles.input, isDarkMode ? styles.darkInput : null]}
+                value={instagram}
+              />
+            </Field>
+            <Field isDarkMode={isDarkMode} label={labels.address}>
+              <TextInput
+                onChangeText={value => updateDraft({ address: value })}
+                placeholder={labels.address}
+                placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+                style={[styles.input, isDarkMode ? styles.darkInput : null]}
+                value={address}
+              />
+            </Field>
+            <Field isDarkMode={isDarkMode} label={labels.logo}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  void handleLogoPick();
+                }}
+                style={[
+                  styles.logoUploadButton,
+                  isDarkMode ? styles.darkSettingRow : null,
+                ]}
+              >
+                <View style={[styles.logoUploadPreview, isDarkMode ? styles.darkIconBox : null]}>
+                  {logo ? (
+                    <Image source={{ uri: logo.uri }} style={styles.logoPreviewImage} />
+                  ) : (
+                    <Upload
+                      color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
+                      size={24}
+                      strokeWidth={2.5}
+                    />
+                  )}
+                </View>
+                <View style={styles.flex}>
+                  <Text style={[styles.logoUploadTitle, isDarkMode ? styles.darkText : null]}>
+                    {logo ? labels.logoSelected : labels.logoUpload}
+                  </Text>
+                  <Text style={[styles.logoUploadHint, isDarkMode ? styles.darkMutedText : null]}>
+                    {logo?.fileName ?? labels.logoHint}
+                  </Text>
+                </View>
+              </Pressable>
+            </Field>
+          </>
+        )}
         {submitError ? (
           <Text style={[styles.errorText, isDarkMode ? styles.darkAlertText : null]}>
             {submitError}
           </Text>
         ) : null}
+        <PrimaryButton
+          label={stepNumber < 3 ? labels.continueForm : isSupabaseConfigured && !isSignedIn ? labels.signInToSubmit : labels.submitForReview}
+          disabled={isSubmitting || submitted}
+          onPress={() => void handleSubmit()}
+        />
         {submitted ? (
           <Text style={[styles.successText, isDarkMode ? styles.darkAlertText : null]}>
             {labels.submitted}
@@ -8644,9 +8478,11 @@ function RegisterScreen({
 }
 
 function DashboardScreen({
-  activeProfilePanel,
+  panel,
+  onRefresh,
   business,
   businessPerformance,
+  isSignedIn,
   contentItems,
   isDarkMode,
   labels,
@@ -8658,33 +8494,50 @@ function DashboardScreen({
   onUpdateContent,
   referralBusiness,
 }: {
-  activeProfilePanel?: ProfilePanel;
+  panel: OwnerPanel;
+  onRefresh: () => Promise<void>;
   business: Business | null;
   businessPerformance: BusinessOwnerPerformance | null;
+  isSignedIn: boolean;
   contentItems: BusinessContentItem[];
   isDarkMode: boolean;
   labels: Record<string, string>;
   locale: Locale;
   onCreateContent: (input: BusinessContentInput) => Promise<void> | void;
   onDeleteContent: (contentItemId: string) => Promise<void> | void;
-  onProfilePanelChange?: (panel: ProfilePanel) => void;
+  onProfilePanelChange: (panel: ProfilePanel) => void;
   onSave: (business: Business) => Promise<void> | void;
   onUpdateContent: (input: BusinessContentUpdateInput) => Promise<void> | void;
   referralBusiness: Business | null;
 }) {
+  const refreshControl = usePageRefresh(onRefresh, isDarkMode, locale);
   const [draft, setDraft] = useState(business ?? defaultOwnedBusiness);
   const [saved, setSaved] = useState(false);
+  const [failedLogoUrl, setFailedLogoUrl] = useState("");
   const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [activePanel, setActivePanel] = useState<DashboardPanel>("profile");
-  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const isEditingProfile = panel === "businessEdit";
+  const displayedPanel = useRef<OwnerPanel | null>(panel);
+  useEffect(() => {
+    displayedPanel.current = panel;
+    return () => { displayedPanel.current = null; };
+  }, [panel]);
 
   useEffect(() => {
-    if (business) {
+    if (panel === "businessShare" && !referralBusiness?.slug) onProfilePanelChange("businessInfo");
+  }, [panel, referralBusiness?.slug, onProfilePanelChange]);
+
+  function openEditor() {
+    setSaved(false);
+    setSaveError("");
+    onProfilePanelChange("businessEdit");
+  }
+
+  useEffect(() => {
+    if (business && !isEditingProfile) {
       setDraft(business);
-      setIsEditingProfile(false);
     }
-  }, [business]);
+  }, [business, isEditingProfile]);
 
   async function handleSave() {
     try {
@@ -8699,8 +8552,10 @@ function DashboardScreen({
 
       setIsSaving(true);
       await onSave({ ...draft, keywords: keywordsValidation.value });
-      setSaved(true);
-      setIsEditingProfile(false);
+      if (displayedPanel.current === "businessEdit") {
+        setSaved(true);
+        onProfilePanelChange("businessProfile");
+      }
     } catch (error) {
       console.error("[kolo:mobile-dashboard-save]", error);
       setSaveError(getErrorMessage(error));
@@ -8711,22 +8566,16 @@ function DashboardScreen({
 
   if (!business) {
     return (
-      <KeyboardAwareScreen>
-        {activeProfilePanel && onProfilePanelChange ? (
-          <ProfilePanelTabs
-            activePanel={activeProfilePanel}
-            isDarkMode={isDarkMode}
-            labels={labels}
-            onChange={onProfilePanelChange}
-          />
-        ) : null}
-        <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
-          <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
-            {labels.dashboard}
+      <KeyboardAwareScreen refreshControl={refreshControl}>
+        <ProfileBackButton isDarkMode={isDarkMode} labels={labels} onPress={() => onProfilePanelChange("overview")} />
+        <Text accessibilityRole="header" style={[styles.profileSectionTitle, isDarkMode && styles.darkText]}>{labels.myBusiness}</Text>
+        <View style={[styles.businessWelcome, isDarkMode && styles.darkCard]}>
+          <View style={styles.businessWelcomeIcon}><Store color={brand.ink} size={27} /></View>
+          <Text style={[styles.businessWelcomeTitle, isDarkMode && styles.darkText]}>
+            {isSignedIn ? labels.noOwnedBusiness : labels.ownerSignInHint}
           </Text>
-          <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
-            {labels.noOwnedBusiness}
-          </Text>
+          <PrimaryButton label={isSignedIn ? labels.addBusiness : labels.signIn}
+            onPress={() => onProfilePanelChange(isSignedIn ? "addBusiness" : "ownerSignIn")} />
         </View>
       </KeyboardAwareScreen>
     );
@@ -8742,56 +8591,73 @@ function DashboardScreen({
     locale,
   );
 
-  return (
-    <KeyboardAwareScreen>
-      {activeProfilePanel && onProfilePanelChange ? (
-        <ProfilePanelTabs
-          activePanel={activeProfilePanel}
-          isDarkMode={isDarkMode}
-          labels={labels}
-          onChange={onProfilePanelChange}
-        />
-      ) : null}
-      <View style={[styles.dashboardTabs, isDarkMode ? styles.darkSettingRow : null]}>
-        <DashboardPanelButton
-          active={activePanel === "profile"}
-          isDarkMode={isDarkMode}
-          label={labels.profile}
-          onPress={() => setActivePanel("profile")}
-        />
-        <DashboardPanelButton
-          active={activePanel === "services"}
-          isDarkMode={isDarkMode}
-          label={labels.services}
-          onPress={() => setActivePanel("services")}
-        />
-        <DashboardPanelButton
-          active={activePanel === "events"}
-          isDarkMode={isDarkMode}
-          label={labels.events}
-          onPress={() => setActivePanel("events")}
-        />
-        <DashboardPanelButton
-          active={activePanel === "products"}
-          isDarkMode={isDarkMode}
-          label={labels.products}
-          onPress={() => setActivePanel("products")}
-        />
-      </View>
+  const ownerLogoUrl = getRenderableImageUrl(business.logoUrl, imageOptimizationPresets.logo);
+  const backDestination = parentProfilePanel(panel);
+  const menuRows = [
+    { page: "businessServices", label: labels.services, icon: Wrench, count: serviceItems.length },
+    { page: "businessEvents", label: labels.events, icon: CalendarDays, count: eventItems.length },
+    { page: "businessProducts", label: labels.products, icon: ShoppingBag, count: productItems.length },
+  ] as const;
+  const contentSection = panel === "businessServices" ? "service"
+    : panel === "businessEvents" ? "event" : panel === "businessProducts" ? "product" : null;
 
-      {activePanel === "profile" && !isEditingProfile ? (
+  return (
+    <KeyboardAwareScreen key={panel} refreshControl={refreshControl}>
+      <ProfileBackButton isDarkMode={isDarkMode} labels={labels}
+        destination={panel === "businessInfo" ? undefined : panel === "businessEdit" ? labels.businessProfile : labels.myBusiness}
+        onPress={() => onProfilePanelChange(backDestination)} />
+
+      {panel === "businessInfo" && (
+        <View style={styles.profileMenu}>
+          <Text accessibilityRole="header" style={[styles.profileMenuTitle, isDarkMode && styles.darkText]}>{labels.myBusiness}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${labels.businessProfile}, ${business.name}`}
+            onPress={() => onProfilePanelChange("businessProfile")}
+            style={({ pressed }) => [styles.ownerIdentity, isDarkMode && styles.darkCard, pressed && styles.profileMenuPressed]}>
+            <View style={styles.ownerLogo}>
+              {ownerLogoUrl && ownerLogoUrl !== failedLogoUrl ? (
+                <Image source={{ uri: ownerLogoUrl }} onError={() => setFailedLogoUrl(ownerLogoUrl)}
+                  resizeMode="contain" style={styles.logoPreviewImage} />
+              ) : <Store color={brand.ink} size={26} />}
+            </View>
+            <View style={styles.flex}>
+              <Text style={[styles.ownerBusinessName, isDarkMode && styles.darkText]}>{business.name}</Text>
+              <Text style={[styles.profileMenuDetail, isDarkMode && styles.darkMutedText]}>
+                {[getCategoryName(business.categorySlug, locale), business.city].filter(Boolean).join(" · ")}
+              </Text>
+              <Text style={[styles.profileEditLink, isDarkMode && styles.darkText]}>{labels.businessProfile}</Text>
+            </View>
+            <ChevronRight color={isDarkMode ? brand.lilac : brand.ink} size={18} />
+          </Pressable>
+          <Text style={[styles.profileGroupLabel, isDarkMode && styles.darkMutedText]}>{labels.businessListings}</Text>
+          <View style={[styles.profileMenuGroup, isDarkMode && styles.darkCard]}>
+            {menuRows.map(({ page, icon, label, count }) => (
+              <ProfileMenuRow key={page} Icon={icon} label={label} count={count}
+                isDarkMode={isDarkMode} onPress={() => onProfilePanelChange(page)} />
+            ))}
+          </View>
+          <Text style={[styles.profileGroupLabel, isDarkMode && styles.darkMutedText]}>{labels.businessTools}</Text>
+          <View style={[styles.profileMenuGroup, isDarkMode && styles.darkCard]}>
+            <ProfileMenuRow Icon={referralBusiness ? BarChart3 : Search} label={referralBusiness ? labels.businessResults : labels.rankingTitle}
+              isDarkMode={isDarkMode} onPress={() => onProfilePanelChange("businessResults")} />
+            {referralBusiness?.slug && <ProfileMenuRow Icon={QrCode} label={labels.businessShare}
+              isDarkMode={isDarkMode} onPress={() => onProfilePanelChange("businessShare")} />}
+          </View>
+        </View>
+      )}
+      {panel === "businessProfile" && (
         <>
+          {saved && <Text accessibilityLiveRegion="polite" style={[styles.successText, isDarkMode && styles.darkAlertText]}>{labels.saved}</Text>}
           <DashboardProfilePreview
             business={business}
             isDarkMode={isDarkMode}
             labels={labels}
             locale={locale}
-            onEdit={() => setIsEditingProfile(true)}
+            onEdit={openEditor}
           />
           {needsKeywordCompletion ? (
             <Pressable
               accessibilityRole="button"
-              onPress={() => setIsEditingProfile(true)}
+              onPress={openEditor}
               style={[styles.keywordCompletionPrompt, isDarkMode ? styles.darkCard : null]}
             >
               <View style={[styles.dashboardHintIcon, isDarkMode ? styles.darkIconBox : null]}>
@@ -8808,6 +8674,11 @@ function DashboardScreen({
               <ChevronRight color={isDarkMode ? "#A1A1A6" : "#6E6E73"} size={18} />
             </Pressable>
           ) : null}
+        </>
+      )}
+
+      {panel === "businessResults" && (
+        <>
           {referralBusiness ? (
             <BusinessPerformanceCard
               isDarkMode={isDarkMode}
@@ -8816,23 +8687,20 @@ function DashboardScreen({
               locale={locale}
               suggestion={performanceSuggestion?.label}
               onSuggestion={() => {
-                if (performanceSuggestion?.panel === "events") setActivePanel("events");
-                else setIsEditingProfile(true);
+                if (performanceSuggestion?.panel === "events") onProfilePanelChange("businessEvents");
+                else openEditor();
               }}
-            />
-          ) : null}
-          {referralBusiness?.slug ? (
-            <BusinessReferralKitCard
-              business={{ ...referralBusiness, slug: referralBusiness.slug }}
-              isDarkMode={isDarkMode}
-              locale={locale}
             />
           ) : null}
           <RankingExplanationCard isDarkMode={isDarkMode} labels={labels} />
         </>
-      ) : null}
+      )}
+      {panel === "businessShare" && referralBusiness?.slug && (
+        <BusinessReferralKitCard business={{ ...referralBusiness, slug: referralBusiness.slug }}
+          isDarkMode={isDarkMode} locale={locale} />
+      )}
 
-      {activePanel === "profile" && isEditingProfile ? (
+      {isEditingProfile && (
         <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
           <View style={styles.dashboardEditHeader}>
             <View style={styles.flex}>
@@ -8843,25 +8711,6 @@ function DashboardScreen({
                 {labels.profilePreview}
               </Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setDraft(business);
-                setIsEditingProfile(false);
-                setSaveError("");
-                setSaved(false);
-              }}
-              style={[
-                styles.iconActionButton,
-                isDarkMode ? styles.darkIconBox : null,
-              ]}
-            >
-              <X
-                color={isDarkMode ? "#E5E5EA" : "#111111"}
-                size={19}
-                strokeWidth={2.7}
-              />
-            </Pressable>
           </View>
           <Field isDarkMode={isDarkMode} label={labels.name}>
             <TextInput
@@ -9004,52 +8853,24 @@ function DashboardScreen({
               {saveError}
             </Text>
           ) : null}
-          {saved ? (
-            <Text style={[styles.successText, isDarkMode ? styles.darkAlertText : null]}>
-              {labels.saved}
-            </Text>
-          ) : null}
+          <SecondaryButton isDarkMode={isDarkMode} disabled={isSaving} label={labels.cancel}
+            onPress={() => onProfilePanelChange("businessProfile")} />
         </View>
-      ) : null}
+      )}
 
-      {activePanel === "services" ? (
+      {contentSection && (
         <BusinessContentSection
+          key={contentSection}
           business={business}
-          contentType="service"
+          contentType={contentSection}
           isDarkMode={isDarkMode}
-          items={serviceItems}
+          items={contentItems.filter(item => item.type === contentSection)}
           labels={labels}
           onCreate={onCreateContent}
           onDelete={onDeleteContent}
           onUpdate={onUpdateContent}
         />
-      ) : null}
-
-      {activePanel === "events" ? (
-        <BusinessContentSection
-          business={business}
-          contentType="event"
-          isDarkMode={isDarkMode}
-          items={eventItems}
-          labels={labels}
-          onCreate={onCreateContent}
-          onDelete={onDeleteContent}
-          onUpdate={onUpdateContent}
-        />
-      ) : null}
-
-      {activePanel === "products" ? (
-        <BusinessContentSection
-          business={business}
-          contentType="product"
-          isDarkMode={isDarkMode}
-          items={productItems}
-          labels={labels}
-          onCreate={onCreateContent}
-          onDelete={onDeleteContent}
-          onUpdate={onUpdateContent}
-        />
-      ) : null}
+      )}
     </KeyboardAwareScreen>
   );
 }
@@ -9296,75 +9117,37 @@ function BusinessReferralKitCard({
   );
 }
 
-function DashboardPanelButton({
-  active,
-  compact = false,
-  isDarkMode,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  compact?: boolean;
-  isDarkMode: boolean;
-  label: string;
-  onPress: () => void;
+function ProfileBackButton({ isDarkMode, labels, toAccount = false, destination, onPress }: {
+  isDarkMode: boolean; labels: Record<string, string>; toAccount?: boolean; destination?: string; onPress: () => void;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={[
-        styles.dashboardTabButton,
-        compact ? styles.compactDashboardTabButton : null,
-        active ? styles.activeDashboardTabButton : null,
-        isDarkMode && !active ? styles.darkIconBox : null,
-      ]}
-    >
-      <Text
-        numberOfLines={compact ? 1 : 2}
-        style={[
-          styles.dashboardTabButtonText,
-          compact ? styles.compactDashboardTabButtonText : null,
-          active ? styles.activeDashboardTabButtonText : null,
-          isDarkMode && !active ? styles.darkText : null,
-        ]}
-      >
-        {label}
-      </Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={destination ?? (toAccount ? labels.backToAccount : labels.backToProfile)}
+      onPress={onPress} style={styles.profileBackButton}>
+      <ChevronLeft color={isDarkMode ? brand.lilac : brand.ink} size={20} />
+      <Text style={[styles.profileBackText, isDarkMode && styles.darkText]}>{destination ?? (toAccount ? labels.account : labels.profile)}</Text>
     </Pressable>
   );
 }
 
-function ProfilePanelTabs({
-  activePanel,
-  isDarkMode,
-  labels,
-  onChange,
-}: {
-  activePanel: ProfilePanel;
-  isDarkMode: boolean;
-  labels: Record<string, string>;
-  onChange: (panel: ProfilePanel) => void;
+function ProfileMenuRow({ Icon, label, detail, count, featured, isDarkMode, onPress }: {
+  Icon: LucideIcon; label: string; detail?: string; count?: number; featured?: boolean; isDarkMode: boolean; onPress: () => void;
 }) {
-  const panels: { label: string; value: ProfilePanel }[] = [
-    { label: labels.account, value: "account" },
-    { label: labels.addBusiness, value: "addBusiness" },
-    { label: labels.businessInfo, value: "businessInfo" },
-  ];
-
   return (
-    <View style={[styles.profilePanelTabs, isDarkMode ? styles.darkSettingRow : null]}>
-      {panels.map((panel) => (
-        <DashboardPanelButton
-          active={activePanel === panel.value}
-          compact
-          isDarkMode={isDarkMode}
-          key={panel.value}
-          label={panel.label}
-          onPress={() => onChange(panel.value)}
-        />
-      ))}
-    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityValue={count === undefined ? undefined : { text: String(count) }} accessibilityHint={detail}
+      onPress={onPress} style={({ pressed }) => [
+        styles.profileMenuRow, count !== undefined && styles.ownerListingRow, featured && styles.profileAccountRow,
+        featured && isDarkMode && styles.darkCard, pressed && styles.profileMenuPressed,
+      ]}>
+      <View style={[styles.profileMenuIcon, isDarkMode && styles.darkIconBox]}>
+        <Icon size={22} color={isDarkMode ? brand.yellow : brand.ink} strokeWidth={2.2} />
+      </View>
+      <View style={styles.flex}>
+        <Text style={[styles.profileMenuLabel, isDarkMode && styles.darkText]}>{label}</Text>
+        {detail ? <Text style={[styles.profileMenuDetail, isDarkMode && styles.darkMutedText]}>{detail}</Text> : null}
+      </View>
+      {count !== undefined && <Text style={[styles.ownerListingCount, isDarkMode && styles.darkMutedText]}>{count}</Text>}
+      <ChevronRight size={18} color={isDarkMode ? brand.lilac : brand.ink} />
+    </Pressable>
   );
 }
 
@@ -9405,6 +9188,7 @@ function DashboardProfilePreview({
         </View>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={labels.editProfile}
           onPress={onEdit}
           style={[
             styles.iconActionButton,
@@ -10342,6 +10126,7 @@ function getContentTypeLabel(
 }
 
 function FeedScreen({
+  onRefresh,
   locale,
   commentDrafts,
   draft,
@@ -10374,6 +10159,7 @@ function FeedScreen({
   setDraft,
   unreadMessageCount,
 }: {
+  onRefresh: () => Promise<void>;
   locale: Locale;
   commentDrafts: Record<string, string>;
   draft: string;
@@ -10409,6 +10195,7 @@ function FeedScreen({
   setDraft: (value: string) => void;
   unreadMessageCount: number;
 }) {
+  const refreshControl = usePageRefresh(onRefresh, isDarkMode, locale);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   useEffect(() => {
     if (openSearchDraft && session) {
@@ -10436,7 +10223,7 @@ function FeedScreen({
 
   return (
     <View style={styles.feedScreenShell}>
-      <KeyboardAwareScreen>
+      <KeyboardAwareScreen refreshControl={refreshControl}>
         <View style={styles.feedHeaderRow}>
           <View style={styles.flex}>
             <Text style={[styles.screenTitle, isDarkMode ? styles.darkText : null]}>
@@ -10466,8 +10253,6 @@ function FeedScreen({
             ) : null}
           </Pressable>
         </View>
-
-        <RoboBroCampaignCard isDarkMode={isDarkMode} locale={locale} placement="feed" />
 
         {isLoading ? (
           <Text style={[styles.emptyState, isDarkMode ? styles.darkEmptyState : null]}>
@@ -10511,6 +10296,7 @@ function FeedScreen({
             </Text>
           </View>
         )}
+        <RoboBroCampaignCard isDarkMode={isDarkMode} locale={locale} placement="feed" />
         <View style={styles.feedFloatingSpacer} />
       </KeyboardAwareScreen>
 
@@ -10731,18 +10517,14 @@ function FeedPostCard({
   const [editingPostDraft, setEditingPostDraft] = useState(post.body);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentDraft, setEditingCommentDraft] = useState("");
-  const [isPostBodyExpanded, setIsPostBodyExpanded] = useState(false);
   const isPostBodyExpandable =
     !showDetail && (post.body.length > 260 || post.body.split(/\r?\n/).length > 5);
-  const postBodyLineCount =
-    showDetail || isPostBodyExpanded ? undefined : 5;
 
   useEffect(() => {
     setIsEditingPost(false);
     setEditingPostDraft(post.body);
     setEditingCommentId(null);
     setEditingCommentDraft("");
-    setIsPostBodyExpanded(false);
   }, [post.id]);
 
   useEffect(() => {
@@ -10924,23 +10706,23 @@ function FeedPostCard({
         <Pressable
           accessibilityRole={isPostBodyExpandable ? "button" : undefined}
           disabled={!isPostBodyExpandable}
-          onPress={() => setIsPostBodyExpanded((value) => !value)}
+          onPress={onOpenComments}
         >
           <Text
             ellipsizeMode="tail"
-            numberOfLines={postBodyLineCount}
+            numberOfLines={isPostBodyExpandable ? 5 : undefined}
             style={[styles.feedBody, isDarkMode ? styles.darkText : null]}
           >
             {post.body}
           </Text>
-          {isPostBodyExpandable && !isPostBodyExpanded ? (
+          {isPostBodyExpandable ? (
             <Text
               style={[
                 styles.feedBodyTruncationHint,
                 isDarkMode ? styles.darkMutedText : null,
               ]}
             >
-              ...
+              {labels.readMore}
             </Text>
           ) : null}
         </Pressable>
@@ -11268,10 +11050,10 @@ function FeedPostModal({
                 >
                   <View style={styles.flex}>
                     <Text style={[styles.modalTitle, isDarkMode ? styles.darkText : null]}>
-                      {labels.comments}
+                      {labels.feedPostTitle}
                     </Text>
                     <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
-                      {post.commentCount}
+                      {labels.comments} · {post.commentCount}
                     </Text>
                   </View>
                   <Pressable
@@ -11897,6 +11679,8 @@ function MessagesPageHeader({
 }
 
 function MessagesScreen({
+  onRefresh,
+  locale,
   conversations,
   isDarkMode,
   isLoading,
@@ -11913,6 +11697,8 @@ function MessagesScreen({
   session,
   setMessageDraft,
 }: {
+  onRefresh: () => Promise<void>;
+  locale: Locale;
   conversations: MobileConversation[];
   isDarkMode: boolean;
   isLoading: boolean;
@@ -11929,6 +11715,7 @@ function MessagesScreen({
   session: Session | null;
   setMessageDraft: (value: string) => void;
 }) {
+  const refreshControl = usePageRefresh(onRefresh, isDarkMode, locale);
   const inboxConversations = conversations.filter(hasConversationMessages);
   const keyboardBottomInset = useMessageThreadKeyboardInset(
     isThreadOpen && Boolean(selectedConversation),
@@ -11936,7 +11723,7 @@ function MessagesScreen({
 
   if (!session) {
     return (
-      <KeyboardAwareScreen>
+      <KeyboardAwareScreen refreshControl={refreshControl}>
         <MessagesPageHeader
           isDarkMode={isDarkMode}
           labels={labels}
@@ -11984,6 +11771,8 @@ function MessagesScreen({
         />
 
         <ScrollView
+          refreshControl={refreshControl}
+          alwaysBounceVertical
           contentContainerStyle={styles.messageThreadScrollContent}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
@@ -11991,7 +11780,7 @@ function MessagesScreen({
           style={styles.messageThreadScroll}
         >
           <View style={styles.messageList}>
-            {isLoading ? (
+            {isLoading && !messages.length ? (
               <Text style={[styles.emptyState, isDarkMode ? styles.darkEmptyState : null]}>
                 {labels.loading}
               </Text>
@@ -12108,7 +11897,7 @@ function MessagesScreen({
   }
 
   return (
-    <KeyboardAwareScreen>
+    <KeyboardAwareScreen refreshControl={refreshControl}>
       <MessagesPageHeader
         isDarkMode={isDarkMode}
         labels={labels}
@@ -12176,6 +11965,7 @@ function MessagesScreen({
 }
 
 function ProfileScreen({
+  onRefreshBusiness,
   activeProfilePanel,
   authMessage,
   business,
@@ -12220,6 +12010,7 @@ function ProfileScreen({
   session,
   setIsDarkMode,
 }: {
+  onRefreshBusiness: () => Promise<void>;
   activeProfilePanel: ProfilePanel;
   authMessage: string;
   business: Business | null;
@@ -12264,31 +12055,34 @@ function ProfileScreen({
   session: Session | null;
   setIsDarkMode: (value: boolean) => void;
 }) {
+  const [registrationDraft, setRegistrationDraft] = useState(emptyRegistration);
+  const inRegistration = isRegistrationPanel(activeProfilePanel);
+  useEffect(() => {
+    if (!inRegistration) setRegistrationDraft(emptyRegistration);
+  }, [inRegistration]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const profileName = getProfileDisplayName(profile, session);
   const signInEmail = session?.user.email ?? profile?.email ?? "";
   const contactEmail = getProfileContactEmail(profile, session);
   const profileAvatarUrl = getProfileAvatarUrl(profile, session);
-  const [isEditingPersonalProfile, setIsEditingPersonalProfile] =
-    useState(false);
-  const [profileDraftName, setProfileDraftName] = useState(profileName);
-  const [profileDraftContactEmail, setProfileDraftContactEmail] =
-    useState(contactEmail);
-  const [profileDraftAvatar, setProfileDraftAvatar] =
-    useState<ProfileAvatarInput | null>(null);
-  const [profileSaveError, setProfileSaveError] = useState("");
   const [profileSaveMessage, setProfileSaveMessage] = useState("");
-  const [isProfileSaving, setIsProfileSaving] = useState(false);
-
+  const previousSession = useRef(session?.user.id);
   useEffect(() => {
-    if (!isEditingPersonalProfile) {
-      setProfileDraftName(profileName);
-      setProfileDraftContactEmail(contactEmail);
-      setProfileDraftAvatar(null);
+    if (previousSession.current !== session?.user.id) {
+      setPassword("");
+      setProfileSaveMessage("");
+      const requiresAccount = ["personalInfo", "savedItems", "points"].includes(activeProfilePanel);
+      if (session && (activeProfilePanel === "businessSignIn" || activeProfilePanel === "businessCreateAccount")) {
+        onProfilePanelChange("businessContacts");
+      } else if (session && (activeProfilePanel === "ownerSignIn" || activeProfilePanel === "ownerCreateAccount")) {
+        onProfilePanelChange("businessInfo");
+      } else if (activeProfilePanel === "createAccount" || (!session && requiresAccount)) {
+        onProfilePanelChange("account");
+      }
     }
-  }, [contactEmail, isEditingPersonalProfile, profileName]);
-
+    previousSession.current = session?.user.id;
+  }, [session?.user.id, activeProfilePanel, onProfilePanelChange]);
   async function handleEmailSubmit() {
     await onEmailSignIn(email, password);
     setPassword("");
@@ -12299,9 +12093,529 @@ function ProfileScreen({
     setPassword("");
   }
 
+  function handleDeleteAccountPress() {
+    Alert.alert(labels.deleteAccountTitle, labels.deleteAccountMessage, [
+      {
+        style: "cancel",
+        text: labels.cancel,
+      },
+      {
+        onPress: () => {
+          void onDeleteAccount();
+        },
+        style: "destructive",
+        text: labels.deleteAccountConfirm,
+      },
+    ]);
+  }
+
+  if (activeProfilePanel === "overview") {
+    return (
+      <KeyboardAwareScreen>
+        <View style={styles.profileMenu}>
+          <Text accessibilityRole="header" style={[styles.profileMenuTitle, isDarkMode && styles.darkText]}>
+            {labels.profile}
+          </Text>
+          <ProfileMenuRow featured Icon={UserRound} label={labels.account}
+            detail={session ? profileName : (locale === "uk" ? "Вхід і налаштування" : "Sign-in and settings")}
+            isDarkMode={isDarkMode} onPress={() => onProfilePanelChange("account")} />
+          <Text style={[styles.profileGroupLabel, isDarkMode && styles.darkMutedText]}>
+            {locale === "uk" ? "Для бізнесу" : "For business owners"}
+          </Text>
+          <View style={[styles.profileMenuGroup, isDarkMode && styles.darkCard]}>
+            <ProfileMenuRow Icon={Store} label={labels.myBusiness}
+              detail={business?.name || (locale === "uk" ? "Кабінет власника" : "Owner dashboard")}
+              isDarkMode={isDarkMode} onPress={() => onProfilePanelChange("businessInfo")} />
+            <View style={[styles.profileMenuDivider, isDarkMode && { backgroundColor: brand.nightLine }]} />
+            <ProfileMenuRow Icon={Plus} label={labels.addBusiness}
+              detail={locale === "uk" ? "Створити профіль у каталозі" : "Create a directory listing"}
+              isDarkMode={isDarkMode} onPress={() => onProfilePanelChange("addBusiness")} />
+          </View>
+        </View>
+      </KeyboardAwareScreen>
+    );
+  }
+
+  if (activeProfilePanel === "addBusiness" || activeProfilePanel === "businessDescription" || activeProfilePanel === "businessContacts") {
+    return (
+      <RegisterScreen
+        key={activeProfilePanel}
+        step={activeProfilePanel}
+        draft={registrationDraft}
+        onDraftChange={setRegistrationDraft}
+        isDarkMode={isDarkMode}
+        isSignedIn={Boolean(session)}
+        labels={labels}
+        locale={locale}
+        onProfilePanelChange={onProfilePanelChange}
+        onSubmit={onBusinessSubmit}
+      />
+    );
+  }
+
+  if (isOwnerPanel(activeProfilePanel)) {
+    return (
+      <DashboardScreen
+        panel={activeProfilePanel}
+        key={business?.id ?? "empty"}
+        isSignedIn={Boolean(session)}
+        onRefresh={onRefreshBusiness}
+        business={business}
+        businessPerformance={businessPerformance}
+        contentItems={contentItems}
+        isDarkMode={isDarkMode}
+        labels={labels}
+        locale={locale}
+        onCreateContent={onCreateContent}
+        onDeleteContent={onDeleteContent}
+        onProfilePanelChange={onProfilePanelChange}
+        onSave={onBusinessSave}
+        onUpdateContent={onUpdateContent}
+        referralBusiness={referralBusiness}
+      />
+    );
+  }
+
+  if (activeProfilePanel === "personalInfo" && session) {
+    return (
+      <PersonalProfileEditor
+        key={session.user.id}
+        profileName={profileName}
+        contactEmail={contactEmail}
+        profileAvatarUrl={profileAvatarUrl}
+        isDarkMode={isDarkMode}
+        labels={labels}
+        onProfileSave={onProfileSave}
+        onBack={() => onProfilePanelChange("account")}
+        onSaved={() => {
+          setProfileSaveMessage(labels.profileSaved);
+          onProfilePanelChange("account");
+        }}
+      />
+    );
+  }
+
+  const businessAuth = activeProfilePanel === "businessSignIn" || activeProfilePanel === "ownerSignIn";
+  const creating = !session && ["createAccount", "businessCreateAccount", "ownerCreateAccount"].includes(activeProfilePanel);
+  const createAccountPanel = activeProfilePanel === "businessSignIn" ? "businessCreateAccount"
+    : activeProfilePanel === "ownerSignIn" ? "ownerCreateAccount" : "createAccount";
+  const backPanel = parentProfilePanel(activeProfilePanel);
+  const backLabel = backPanel === "businessContacts" ? labels.businessContacts
+    : backPanel === "businessInfo" ? labels.myBusiness
+    : backPanel === "businessSignIn" || backPanel === "ownerSignIn" ? labels.signIn : undefined;
+  const sectionTitle = activeProfilePanel === "savedItems" ? labels.savedItems
+    : activeProfilePanel === "preferences" ? labels.settings
+    : creating ? labels.createAccountEmail : businessAuth ? labels.signIn : labels.account;
+  const accountHome = activeProfilePanel === "account";
+  return (
+    <KeyboardAwareScreen key={activeProfilePanel}>
+      <ProfileBackButton destination={backLabel} toAccount={!accountHome} isDarkMode={isDarkMode} labels={labels}
+        onPress={() => { setPassword(""); onProfilePanelChange(backPanel); }} />
+      {activeProfilePanel !== "points" && (
+        <Text accessibilityRole="header" style={[styles.profileSectionTitle, isDarkMode && styles.darkText]}>{sectionTitle}</Text>
+      )}
+      {session && authMessage && (accountHome || activeProfilePanel === "preferences") ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.errorText, isDarkMode && styles.darkAlertText]}>{authMessage}</Text>
+      ) : null}
+      {accountHome && (
+        <>
+          {session ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={labels.editPersonalProfile}
+              onPress={() => { setProfileSaveMessage(""); onProfilePanelChange("personalInfo"); }}
+              style={[styles.profileHero, isDarkMode && styles.darkCard]}>
+              {profileAvatarUrl ? (
+                <Image
+                  source={{ uri: profileAvatarUrl }}
+                  style={styles.profileAvatarImage}
+                />
+              ) : (
+                <View style={[styles.avatarLarge, isDarkMode ? styles.darkIconBox : null]}>
+                  <Text style={[styles.avatarText, isDarkMode ? styles.darkText : null]}>
+                    {getInitials(profileName) || "U"}
+                  </Text>
+                </View>
+              )}
+              <View style={styles.flex}>
+                <Text style={[styles.profileName, isDarkMode ? styles.darkText : null]}>
+                  {profileName}
+                </Text>
+                <Text
+                  style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}
+                >
+                  {contactEmail || signInEmail}
+                </Text>
+                {signInEmail && signInEmail !== contactEmail ? (
+                  <Text
+                    style={[
+                      styles.settingMeta,
+                      isDarkMode ? styles.darkMutedText : null,
+                    ]}
+                  >
+                    {labels.googleEmail}: {signInEmail}
+                  </Text>
+                ) : null}
+                <Text style={[styles.profileEditLink, isDarkMode && styles.darkText]}>{labels.editPersonalProfile}</Text>
+              </View>
+              <Pencil color={isDarkMode ? brand.lilac : brand.ink} size={18} />
+            </Pressable>
+          ) : null}
+          {session && profileSaveMessage ? <Text accessibilityLiveRegion="polite" style={[styles.successText, isDarkMode && styles.darkAlertText]}>{profileSaveMessage}</Text> : null}
+        </>
+      )}
+      {!session && (accountHome || businessAuth || creating) && (
+        <View style={[styles.card, isDarkMode && styles.darkCard]}>
+          {!creating && (
+            <>
+              {isAppleSignInAvailable ? (
+                <AppleAuthentication.AppleAuthenticationButton
+                  buttonStyle={
+                    isDarkMode
+                      ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+                      : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+                  }
+                  buttonType={
+                    AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
+                  }
+                  cornerRadius={14}
+                  onPress={() => {
+                    void onAppleSignIn();
+                  }}
+                  style={styles.appleSignInButton}
+                />
+              ) : null}
+              <PrimaryButton
+                disabled={isAuthBusy || !isSupabaseConfigured}
+                label={labels.signInGoogle}
+                onPress={() => {
+                  void onSignIn();
+                }}
+              />
+
+            </>
+          )}
+          <Field isDarkMode={isDarkMode} label={labels.email}>
+            <TextInput
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              onChangeText={setEmail}
+              placeholder="email@example.com"
+              placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+              style={[styles.input, isDarkMode ? styles.darkInput : null]}
+              textContentType="emailAddress"
+              value={email}
+            />
+          </Field>
+          <Field isDarkMode={isDarkMode} label={labels.password}>
+            <TextInput
+              autoCapitalize="none"
+              onChangeText={setPassword}
+              placeholder={labels.password}
+              placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+              secureTextEntry
+              style={[styles.input, isDarkMode ? styles.darkInput : null]}
+              autoComplete={creating ? "new-password" : "current-password"}
+              textContentType={creating ? "newPassword" : "password"}
+              value={password}
+            />
+          </Field>
+          <PrimaryButton disabled={isAuthBusy || !isSupabaseConfigured}
+            label={creating ? labels.createAccountEmail : labels.signInEmail}
+            onPress={() => { void (creating ? handleEmailCreate() : handleEmailSubmit()); }} />
+          {!creating && <SecondaryButton isDarkMode={isDarkMode} label={labels.createAccountEmail}
+            onPress={() => { setPassword(""); onProfilePanelChange(createAccountPanel); }} />}
+          {!isSupabaseConfigured ? (
+            <Text style={[styles.errorText, isDarkMode ? styles.darkAlertText : null]}>
+              {labels.notConfigured}
+            </Text>
+          ) : null}
+          {authMessage ? (
+            <Text style={[styles.errorText, isDarkMode ? styles.darkAlertText : null]}>
+              {authMessage}
+            </Text>
+          ) : null}
+        </View>
+      )}
+      {accountHome && (
+        <View style={[styles.profileMenuGroup, styles.accountMenuGroup, isDarkMode && styles.darkCard]}>
+          {session && <>
+            <ProfileMenuRow Icon={Bookmark} label={labels.savedItems} isDarkMode={isDarkMode}
+              onPress={() => onProfilePanelChange("savedItems")} />
+            <ProfileMenuRow Icon={Sparkles} label={labels.koloPoints} detail={String(koloPoints.total)}
+              isDarkMode={isDarkMode} onPress={() => onProfilePanelChange("points")} />
+          </>}
+          <ProfileMenuRow Icon={SlidersHorizontal} label={labels.settings} isDarkMode={isDarkMode}
+            onPress={() => onProfilePanelChange("preferences")} />
+        </View>
+      )}
+      {activeProfilePanel === "points" && session &&
+        <KoloPointsCard
+          isDarkMode={isDarkMode}
+          isLoading={isKoloPointsLoading}
+          labels={labels}
+          points={koloPoints}
+        />
+      }
+      {activeProfilePanel === "savedItems" && (
+        <>
+          {session ? (
+            <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
+              <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
+                {labels.savedBusinesses}
+              </Text>
+              {savedBusinesses.length > 0 ? (
+                <View style={styles.savedBusinessList}>
+                  {savedBusinesses.map((business) => (
+                    <SavedBusinessCard
+                      business={business}
+                      isDarkMode={isDarkMode}
+                      key={business.id}
+                      labels={labels}
+                      onPress={() => onBusinessPress(business)}
+                      onRemove={() => onToggleSavedBusiness(business)}
+                      saveBusy={savedBusyBusinessId === business.id}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <Text style={[styles.emptyState, isDarkMode ? styles.darkEmptyState : null]}>
+                  {labels.noSavedBusinesses}
+                </Text>
+              )}
+            </View>
+          ) : null}
+
+          {session ? (
+            <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
+              <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
+                {labels.savedSearches}
+              </Text>
+              <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
+                {labels.savedSearchesIntro}
+              </Text>
+              {savedSearches.length > 0 ? (
+                <View style={styles.savedSearchList}>
+                  {savedSearches.map((savedSearch) => (
+                    <View
+                      key={savedSearch.id}
+                      style={[
+                        styles.savedSearchRow,
+                        isDarkMode ? styles.darkSettingRow : null,
+                      ]}
+                    >
+                      <Bookmark
+                        color={isDarkMode ? "#E5E5EA" : "#111111"}
+                        size={17}
+                        strokeWidth={2.5}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => onOpenSavedSearch(savedSearch)}
+                        style={styles.savedSearchOpenButton}
+                      >
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.savedSearchRowText, isDarkMode ? styles.darkText : null]}
+                        >
+                          {getSavedSearchDescription(savedSearch, locale, labels)}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityLabel={labels.removeSavedSearch}
+                        accessibilityRole="button"
+                        disabled={savedSearchBusyKey === savedSearch.id}
+                        onPress={() => {
+                          void onRemoveSavedSearch(savedSearch);
+                        }}
+                        style={[
+                          styles.savedSearchRemoveButton,
+                          isDarkMode ? styles.darkIconBox : null,
+                        ]}
+                      >
+                        <X
+                          color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
+                          size={16}
+                          strokeWidth={2.8}
+                        />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Text style={[styles.emptyState, isDarkMode ? styles.darkEmptyState : null]}>
+                  {labels.savedSearchesEmpty}
+                </Text>
+              )}
+            </View>
+          ) : null}
+
+        </>
+      )}
+      {activeProfilePanel === "preferences" && (
+        <>
+          <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
+
+            <View style={[styles.settingsRow, isDarkMode ? styles.darkSettingRow : null]}>
+              <View style={styles.settingLabelRow}>
+                {isDarkMode ? (
+                  <Moon color="#E5E5EA" size={20} strokeWidth={2.4} />
+                ) : (
+                  <Sun color="#6E6E73" size={20} strokeWidth={2.4} />
+                )}
+                <View>
+                  <Text
+                    style={[
+                      styles.switchLabel,
+                      isDarkMode ? styles.darkText : null,
+                    ]}
+                  >
+                    {labels.theme}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.settingMeta,
+                      isDarkMode ? styles.darkMutedText : null,
+                    ]}
+                  >
+                    {isDarkMode ? labels.themeDark : labels.themeLight}
+                  </Text>
+                </View>
+              </View>
+              <Switch
+                onValueChange={setIsDarkMode}
+                thumbColor={isDarkMode ? "#FFFFFF" : "#111111"}
+                trackColor={{ false: "#E5E5EA", true: "#6E6E73" }}
+                value={isDarkMode}
+              />
+            </View>
+
+            {session ? (
+              <View style={[styles.settingsRow, isDarkMode ? styles.darkSettingRow : null]}>
+                <View style={[styles.settingLabelRow, styles.flex]}>
+                  <Bell
+                    color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
+                    size={20}
+                    strokeWidth={2.4}
+                  />
+                  <View style={styles.flex}>
+                    <Text
+                      style={[
+                        styles.switchLabel,
+                        isDarkMode ? styles.darkText : null,
+                      ]}
+                    >
+                      {labels.pushNotifications}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.settingMeta,
+                        isDarkMode ? styles.darkMutedText : null,
+                      ]}
+                    >
+                      {getPushNotificationStatusText(pushNotificationStatus, labels)}
+                    </Text>
+                  </View>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={
+                    isPushNotificationBusy ||
+                    !isSupabaseConfigured ||
+                    pushNotificationStatus === "enabled"
+                  }
+                  onPress={() => {
+                    void onEnablePushNotifications();
+                  }}
+                  style={[
+                    styles.settingsActionButton,
+                    pushNotificationStatus === "enabled"
+                      ? styles.settingsActionButtonEnabled
+                      : null,
+                    isPushNotificationBusy || !isSupabaseConfigured
+                      ? styles.settingsActionButtonDisabled
+                      : null,
+                  ]}
+                >
+                  <Text style={styles.settingsActionButtonText}>
+                    {isPushNotificationBusy
+                      ? labels.pushNotificationsBusy
+                      : pushNotificationStatus === "enabled"
+                        ? labels.pushNotificationsOn
+                        : labels.pushNotificationsTurnOn}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            <SecondaryButton
+              isDarkMode={isDarkMode}
+              label={labels.walkthroughAgain}
+              onPress={onShowWalkthrough}
+            />
+          </View>
+          {session && <View style={styles.accountMenuGroup}>
+            <SecondaryButton isDarkMode={isDarkMode} disabled={isAuthBusy || !isSupabaseConfigured}
+              label={labels.signOut} onPress={() => { void onSignOut(); }} />
+          </View>}
+          {session ? (
+            <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
+              <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
+                {labels.accountDeletionTitle}
+              </Text>
+              <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
+                {labels.accountDeletionNote}
+              </Text>
+              <DangerButton
+                disabled={isAuthBusy || !isSupabaseConfigured}
+                label={labels.deleteAccount}
+                onPress={handleDeleteAccountPress}
+              />
+            </View>
+          ) : null}
+
+        </>
+      )}
+    </KeyboardAwareScreen>
+  );
+}
+
+function PersonalProfileEditor({
+  profileName,
+  contactEmail,
+  profileAvatarUrl,
+  isDarkMode,
+  labels,
+  onProfileSave,
+  onBack,
+  onSaved,
+}: {
+  profileName: string;
+  contactEmail: string;
+  profileAvatarUrl?: string;
+  isDarkMode: boolean;
+  labels: Record<string, string>;
+  onProfileSave: (input: ProfileUpdateInput) => Promise<UserProfile>;
+  onBack: () => void;
+  onSaved: () => void;
+}) {
+  const [profileDraftName, setProfileDraftName] = useState(profileName);
+  const [profileDraftContactEmail, setProfileDraftContactEmail] =
+    useState(contactEmail);
+  const [profileDraftAvatar, setProfileDraftAvatar] =
+    useState<ProfileAvatarInput | null>(null);
+  const [profileSaveError, setProfileSaveError] = useState("");
+  const [isProfileSaving, setIsProfileSaving] = useState(false);
+
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   async function handleProfileAvatarPick() {
     setProfileSaveError("");
-    setProfileSaveMessage("");
 
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 
@@ -12336,7 +12650,6 @@ function ProfileScreen({
 
   async function handleProfileSave() {
     setProfileSaveError("");
-    setProfileSaveMessage("");
 
     if (!profileDraftName.trim()) {
       setProfileSaveError(labels.profileNameRequired);
@@ -12350,576 +12663,110 @@ function ProfileScreen({
         contactEmail: profileDraftContactEmail,
         fullName: profileDraftName,
       });
-      setProfileSaveMessage(labels.profileSaved);
-      setProfileDraftAvatar(null);
-      setIsEditingPersonalProfile(false);
+      if (mounted.current) onSaved();
     } catch (error) {
       console.error("[kolo:mobile-profile-save]", error);
-      setProfileSaveError(getErrorMessage(error));
+      if (mounted.current) setProfileSaveError(getErrorMessage(error));
     } finally {
-      setIsProfileSaving(false);
+      if (mounted.current) setIsProfileSaving(false);
     }
-  }
-
-  function handleDeleteAccountPress() {
-    Alert.alert(labels.deleteAccountTitle, labels.deleteAccountMessage, [
-      {
-        style: "cancel",
-        text: labels.cancel,
-      },
-      {
-        onPress: () => {
-          void onDeleteAccount();
-        },
-        style: "destructive",
-        text: labels.deleteAccountConfirm,
-      },
-    ]);
-  }
-
-  if (activeProfilePanel === "addBusiness") {
-    return (
-      <RegisterScreen
-        activeProfilePanel={activeProfilePanel}
-        isDarkMode={isDarkMode}
-        isSignedIn={Boolean(session)}
-        labels={labels}
-        locale={locale}
-        onProfilePanelChange={onProfilePanelChange}
-        onSubmit={onBusinessSubmit}
-      />
-    );
-  }
-
-  if (activeProfilePanel === "businessInfo") {
-    return (
-      <DashboardScreen
-        activeProfilePanel={activeProfilePanel}
-        business={business}
-        businessPerformance={businessPerformance}
-        contentItems={contentItems}
-        isDarkMode={isDarkMode}
-        labels={labels}
-        locale={locale}
-        onCreateContent={onCreateContent}
-        onDeleteContent={onDeleteContent}
-        onProfilePanelChange={onProfilePanelChange}
-        onSave={onBusinessSave}
-        onUpdateContent={onUpdateContent}
-        referralBusiness={referralBusiness}
-      />
-    );
   }
 
   return (
     <KeyboardAwareScreen>
-      <ProfilePanelTabs
-        activePanel={activeProfilePanel}
-        isDarkMode={isDarkMode}
-        labels={labels}
-        onChange={onProfilePanelChange}
-      />
-      {session ? (
-        <View style={[styles.profileHero, isDarkMode ? styles.darkCard : null]}>
-          {profileAvatarUrl ? (
-            <Image
-              source={{ uri: profileAvatarUrl }}
-              style={styles.profileAvatarImage}
-            />
-          ) : (
-            <View style={[styles.avatarLarge, isDarkMode ? styles.darkIconBox : null]}>
-              <Text style={[styles.avatarText, isDarkMode ? styles.darkText : null]}>
-                {getInitials(profileName) || "U"}
-              </Text>
-            </View>
-          )}
-          <View style={styles.flex}>
-            <Text style={[styles.profileName, isDarkMode ? styles.darkText : null]}>
-              {profileName}
-            </Text>
-            <Text
-              style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}
-            >
-              {contactEmail || signInEmail}
-            </Text>
-            {signInEmail && signInEmail !== contactEmail ? (
-              <Text
-                style={[
-                  styles.settingMeta,
-                  isDarkMode ? styles.darkMutedText : null,
-                ]}
-              >
-                {labels.googleEmail}: {signInEmail}
-              </Text>
-            ) : null}
-          </View>
+      <ProfileBackButton toAccount isDarkMode={isDarkMode} labels={labels} onPress={onBack} />
+      <Text accessibilityRole="header" style={[styles.profileSectionTitle, isDarkMode && styles.darkText]}>
+        {labels.editPersonalProfile}
+      </Text>
+      <View style={[styles.card, isDarkMode && styles.darkCard]}>
+        <Field isDarkMode={isDarkMode} label={labels.personalName}>
+          <TextInput
+            onChangeText={(value) => {
+              setProfileDraftName(value);
+              setProfileSaveError("");
+            }}
+            accessibilityLabel={labels.personalName}
+            placeholder={labels.personalName}
+            placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+            style={[styles.input, isDarkMode ? styles.darkInput : null]}
+            value={profileDraftName}
+          />
+        </Field>
+
+        <Field isDarkMode={isDarkMode} label={labels.contactEmail}>
+          <TextInput
+            autoCapitalize="none"
+            autoComplete="email"
+            keyboardType="email-address"
+            onChangeText={(value) => {
+              setProfileDraftContactEmail(value);
+              setProfileSaveError("");
+            }}
+            accessibilityLabel={labels.contactEmail}
+            placeholder="email@example.com"
+            placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
+            style={[styles.input, isDarkMode ? styles.darkInput : null]}
+            textContentType="emailAddress"
+            value={profileDraftContactEmail}
+          />
+        </Field>
+
+        <Field isDarkMode={isDarkMode} label={labels.profilePhoto}>
           <Pressable
-            accessibilityLabel={labels.editPersonalProfile}
             accessibilityRole="button"
             onPress={() => {
-              setProfileSaveError("");
-              setProfileSaveMessage("");
-              setIsEditingPersonalProfile(true);
+              void handleProfileAvatarPick();
             }}
-            style={[styles.iconActionButton, isDarkMode ? styles.darkIconBox : null]}
+            style={[
+              styles.logoUploadButton,
+              isDarkMode ? styles.darkSettingRow : null,
+            ]}
           >
-            <Pencil
-              color={isDarkMode ? "#E5E5EA" : "#111111"}
-              size={18}
-              strokeWidth={2.7}
-            />
-          </Pressable>
-        </View>
-      ) : null}
-
-      {session && profileSaveMessage ? (
-        <Text style={[styles.successText, isDarkMode ? styles.darkAlertText : null]}>
-          {profileSaveMessage}
-        </Text>
-      ) : null}
-
-      {session ? (
-        <KoloPointsCard
-          isDarkMode={isDarkMode}
-          isLoading={isKoloPointsLoading}
-          labels={labels}
-          points={koloPoints}
-        />
-      ) : null}
-
-      {session && isEditingPersonalProfile ? (
-        <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
-          <View style={styles.dashboardEditHeader}>
+            <View style={[styles.logoUploadPreview, isDarkMode ? styles.darkIconBox : null]}>
+              {profileDraftAvatar?.uri || profileAvatarUrl ? (
+                <Image
+                  source={{ uri: profileDraftAvatar?.uri ?? profileAvatarUrl ?? "" }}
+                  style={styles.logoPreviewImage}
+                />
+              ) : (
+                <Upload
+                  color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
+                  size={24}
+                  strokeWidth={2.5}
+                />
+              )}
+            </View>
             <View style={styles.flex}>
-              <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
-                {labels.editPersonalProfile}
+              <Text style={[styles.logoUploadTitle, isDarkMode ? styles.darkText : null]}>
+                {profileDraftAvatar
+                  ? labels.profilePhotoSelected
+                  : labels.profilePhotoUpload}
               </Text>
-              <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
-                {labels.googleEmail}: {signInEmail}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityLabel={labels.close}
-              accessibilityRole="button"
-              onPress={() => {
-                setIsEditingPersonalProfile(false);
-                setProfileSaveError("");
-                setProfileSaveMessage("");
-                setProfileDraftName(profileName);
-                setProfileDraftContactEmail(contactEmail);
-                setProfileDraftAvatar(null);
-              }}
-              style={[styles.iconActionButton, isDarkMode ? styles.darkIconBox : null]}
-            >
-              <X
-                color={isDarkMode ? "#E5E5EA" : "#111111"}
-                size={19}
-                strokeWidth={2.7}
-              />
-            </Pressable>
-          </View>
-
-          <Field isDarkMode={isDarkMode} label={labels.personalName}>
-            <TextInput
-              onChangeText={(value) => {
-                setProfileDraftName(value);
-                setProfileSaveError("");
-                setProfileSaveMessage("");
-              }}
-              placeholder={labels.personalName}
-              placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-              style={[styles.input, isDarkMode ? styles.darkInput : null]}
-              value={profileDraftName}
-            />
-          </Field>
-
-          <Field isDarkMode={isDarkMode} label={labels.contactEmail}>
-            <TextInput
-              autoCapitalize="none"
-              autoComplete="email"
-              keyboardType="email-address"
-              onChangeText={(value) => {
-                setProfileDraftContactEmail(value);
-                setProfileSaveError("");
-                setProfileSaveMessage("");
-              }}
-              placeholder="email@example.com"
-              placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-              style={[styles.input, isDarkMode ? styles.darkInput : null]}
-              textContentType="emailAddress"
-              value={profileDraftContactEmail}
-            />
-          </Field>
-
-          <Field isDarkMode={isDarkMode} label={labels.profilePhoto}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                void handleProfileAvatarPick();
-              }}
-              style={[
-                styles.logoUploadButton,
-                isDarkMode ? styles.darkSettingRow : null,
-              ]}
-            >
-              <View style={[styles.logoUploadPreview, isDarkMode ? styles.darkIconBox : null]}>
-                {profileDraftAvatar?.uri || profileAvatarUrl ? (
-                  <Image
-                    source={{ uri: profileDraftAvatar?.uri ?? profileAvatarUrl ?? "" }}
-                    style={styles.logoPreviewImage}
-                  />
-                ) : (
-                  <Upload
-                    color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
-                    size={24}
-                    strokeWidth={2.5}
-                  />
-                )}
-              </View>
-              <View style={styles.flex}>
-                <Text style={[styles.logoUploadTitle, isDarkMode ? styles.darkText : null]}>
-                  {profileDraftAvatar
-                    ? labels.profilePhotoSelected
-                    : labels.profilePhotoUpload}
-                </Text>
-                <Text style={[styles.logoUploadHint, isDarkMode ? styles.darkMutedText : null]}>
-                  {profileDraftAvatar?.fileName ?? labels.profilePhotoHint}
-                </Text>
-              </View>
-            </Pressable>
-          </Field>
-
-          <PrimaryButton
-            disabled={isProfileSaving || !isSupabaseConfigured}
-            label={isProfileSaving ? labels.saving : labels.saveChanges}
-            onPress={() => {
-              void handleProfileSave();
-            }}
-          />
-          <SecondaryButton
-            disabled={isProfileSaving}
-            label={labels.cancel}
-            onPress={() => {
-              setIsEditingPersonalProfile(false);
-              setProfileSaveError("");
-              setProfileDraftName(profileName);
-              setProfileDraftContactEmail(contactEmail);
-              setProfileDraftAvatar(null);
-            }}
-          />
-          {profileSaveError ? (
-            <Text style={[styles.errorText, isDarkMode ? styles.darkAlertText : null]}>
-              {profileSaveError}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-
-      <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
-        {session ? (
-          <PrimaryButton
-            disabled={isAuthBusy || !isSupabaseConfigured}
-            label={labels.signOut}
-            onPress={() => {
-              void onSignOut();
-            }}
-          />
-        ) : (
-          <>
-            {isAppleSignInAvailable ? (
-              <AppleAuthentication.AppleAuthenticationButton
-                buttonStyle={
-                  isDarkMode
-                    ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                    : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-                }
-                buttonType={
-                  AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
-                }
-                cornerRadius={14}
-                onPress={() => {
-                  void onAppleSignIn();
-                }}
-                style={styles.appleSignInButton}
-              />
-            ) : null}
-            <PrimaryButton
-              disabled={isAuthBusy || !isSupabaseConfigured}
-              label={labels.signInGoogle}
-              onPress={() => {
-                void onSignIn();
-              }}
-            />
-
-            <View
-              style={[
-                styles.contentComposer,
-                isDarkMode ? styles.darkSettingRow : null,
-              ]}
-            >
-              <Field isDarkMode={isDarkMode} label={labels.email}>
-                <TextInput
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  keyboardType="email-address"
-                  onChangeText={setEmail}
-                  placeholder="email@example.com"
-                  placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-                  style={[styles.input, isDarkMode ? styles.darkInput : null]}
-                  textContentType="emailAddress"
-                  value={email}
-                />
-              </Field>
-              <Field isDarkMode={isDarkMode} label={labels.password}>
-                <TextInput
-                  autoCapitalize="none"
-                  onChangeText={setPassword}
-                  placeholder={labels.password}
-                  placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
-                  secureTextEntry
-                  style={[styles.input, isDarkMode ? styles.darkInput : null]}
-                  textContentType="password"
-                  value={password}
-                />
-              </Field>
-              <PrimaryButton
-                disabled={isAuthBusy || !isSupabaseConfigured}
-                label={labels.signInEmail}
-                onPress={() => {
-                  void handleEmailSubmit();
-                }}
-              />
-              <SecondaryButton
-                disabled={isAuthBusy || !isSupabaseConfigured}
-                label={labels.createAccountEmail}
-                onPress={() => {
-                  void handleEmailCreate();
-                }}
-              />
-            </View>
-          </>
-        )}
-        {!isSupabaseConfigured ? (
-          <Text style={[styles.errorText, isDarkMode ? styles.darkAlertText : null]}>
-            {labels.notConfigured}
-          </Text>
-        ) : null}
-        {authMessage ? (
-          <Text style={[styles.errorText, isDarkMode ? styles.darkAlertText : null]}>
-            {authMessage}
-          </Text>
-        ) : null}
-      </View>
-
-      {session ? (
-        <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
-          <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
-            {labels.savedBusinesses}
-          </Text>
-          {savedBusinesses.length > 0 ? (
-            <View style={styles.savedBusinessList}>
-              {savedBusinesses.map((business) => (
-                <SavedBusinessCard
-                  business={business}
-                  isDarkMode={isDarkMode}
-                  key={business.id}
-                  labels={labels}
-                  onPress={() => onBusinessPress(business)}
-                  onRemove={() => onToggleSavedBusiness(business)}
-                  saveBusy={savedBusyBusinessId === business.id}
-                />
-              ))}
-            </View>
-          ) : (
-            <Text style={[styles.emptyState, isDarkMode ? styles.darkEmptyState : null]}>
-              {labels.noSavedBusinesses}
-            </Text>
-          )}
-        </View>
-      ) : null}
-
-      {session ? (
-        <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
-          <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
-            {labels.savedSearches}
-          </Text>
-          <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
-            {labels.savedSearchesIntro}
-          </Text>
-          {savedSearches.length > 0 ? (
-            <View style={styles.savedSearchList}>
-              {savedSearches.map((savedSearch) => (
-                <View
-                  key={savedSearch.id}
-                  style={[
-                    styles.savedSearchRow,
-                    isDarkMode ? styles.darkSettingRow : null,
-                  ]}
-                >
-                  <Bookmark
-                    color={isDarkMode ? "#E5E5EA" : "#111111"}
-                    size={17}
-                    strokeWidth={2.5}
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => onOpenSavedSearch(savedSearch)}
-                    style={styles.savedSearchOpenButton}
-                  >
-                    <Text
-                      numberOfLines={2}
-                      style={[styles.savedSearchRowText, isDarkMode ? styles.darkText : null]}
-                    >
-                      {getSavedSearchDescription(savedSearch, locale, labels)}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityLabel={labels.removeSavedSearch}
-                    accessibilityRole="button"
-                    disabled={savedSearchBusyKey === savedSearch.id}
-                    onPress={() => {
-                      void onRemoveSavedSearch(savedSearch);
-                    }}
-                    style={[
-                      styles.savedSearchRemoveButton,
-                      isDarkMode ? styles.darkIconBox : null,
-                    ]}
-                  >
-                    <X
-                      color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
-                      size={16}
-                      strokeWidth={2.8}
-                    />
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Text style={[styles.emptyState, isDarkMode ? styles.darkEmptyState : null]}>
-              {labels.savedSearchesEmpty}
-            </Text>
-          )}
-        </View>
-      ) : null}
-
-      {session ? (
-        <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
-          <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
-            {labels.accountDeletionTitle}
-          </Text>
-          <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
-            {labels.accountDeletionNote}
-          </Text>
-          <DangerButton
-            disabled={isAuthBusy || !isSupabaseConfigured}
-            label={labels.deleteAccount}
-            onPress={handleDeleteAccountPress}
-          />
-        </View>
-      ) : null}
-
-      <View style={[styles.card, isDarkMode ? styles.darkCard : null]}>
-        <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
-          {labels.settings}
-        </Text>
-
-        <View style={[styles.settingsRow, isDarkMode ? styles.darkSettingRow : null]}>
-          <View style={styles.settingLabelRow}>
-            {isDarkMode ? (
-              <Moon color="#E5E5EA" size={20} strokeWidth={2.4} />
-            ) : (
-              <Sun color="#6E6E73" size={20} strokeWidth={2.4} />
-            )}
-            <View>
-              <Text
-                style={[
-                  styles.switchLabel,
-                  isDarkMode ? styles.darkText : null,
-                ]}
-              >
-                {labels.theme}
-              </Text>
-              <Text
-                style={[
-                  styles.settingMeta,
-                  isDarkMode ? styles.darkMutedText : null,
-                ]}
-              >
-                {isDarkMode ? labels.themeDark : labels.themeLight}
+              <Text style={[styles.logoUploadHint, isDarkMode ? styles.darkMutedText : null]}>
+                {profileDraftAvatar?.fileName ?? labels.profilePhotoHint}
               </Text>
             </View>
-          </View>
-          <Switch
-            onValueChange={setIsDarkMode}
-            thumbColor={isDarkMode ? "#FFFFFF" : "#111111"}
-            trackColor={{ false: "#E5E5EA", true: "#6E6E73" }}
-            value={isDarkMode}
-          />
-        </View>
+          </Pressable>
+        </Field>
 
-        {session ? (
-          <View style={[styles.settingsRow, isDarkMode ? styles.darkSettingRow : null]}>
-            <View style={[styles.settingLabelRow, styles.flex]}>
-              <Bell
-                color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
-                size={20}
-                strokeWidth={2.4}
-              />
-              <View style={styles.flex}>
-                <Text
-                  style={[
-                    styles.switchLabel,
-                    isDarkMode ? styles.darkText : null,
-                  ]}
-                >
-                  {labels.pushNotifications}
-                </Text>
-                <Text
-                  style={[
-                    styles.settingMeta,
-                    isDarkMode ? styles.darkMutedText : null,
-                  ]}
-                >
-                  {getPushNotificationStatusText(pushNotificationStatus, labels)}
-                </Text>
-              </View>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              disabled={
-                isPushNotificationBusy ||
-                !isSupabaseConfigured ||
-                pushNotificationStatus === "enabled"
-              }
-              onPress={() => {
-                void onEnablePushNotifications();
-              }}
-              style={[
-                styles.settingsActionButton,
-                pushNotificationStatus === "enabled"
-                  ? styles.settingsActionButtonEnabled
-                  : null,
-                isPushNotificationBusy || !isSupabaseConfigured
-                  ? styles.settingsActionButtonDisabled
-                  : null,
-              ]}
-            >
-              <Text style={styles.settingsActionButtonText}>
-                {isPushNotificationBusy
-                  ? labels.pushNotificationsBusy
-                  : pushNotificationStatus === "enabled"
-                    ? labels.pushNotificationsOn
-                    : labels.pushNotificationsTurnOn}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
-
+        <PrimaryButton
+          disabled={isProfileSaving || !isSupabaseConfigured}
+          label={isProfileSaving ? labels.saving : labels.saveChanges}
+          onPress={() => {
+            void handleProfileSave();
+          }}
+        />
         <SecondaryButton
           isDarkMode={isDarkMode}
-          label={labels.walkthroughAgain}
-          onPress={onShowWalkthrough}
+          disabled={isProfileSaving}
+          label={labels.cancel}
+          onPress={onBack}
         />
+        {profileSaveError ? (
+          <Text style={[styles.errorText, isDarkMode ? styles.darkAlertText : null]}>
+            {profileSaveError}
+          </Text>
+        ) : null}
       </View>
     </KeyboardAwareScreen>
   );
@@ -12943,7 +12790,7 @@ function KoloPointsCard({
           <Sparkles color={isDarkMode ? "#E5E5EA" : "#111111"} size={20} strokeWidth={2.6} />
         </View>
         <View style={styles.flex}>
-          <Text style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
+          <Text accessibilityRole="header" style={[styles.sectionTitle, isDarkMode ? styles.darkText : null]}>
             {labels.koloPoints}
           </Text>
           <Text style={[styles.mutedText, isDarkMode ? styles.darkMutedText : null]}>
@@ -13250,7 +13097,7 @@ function BusinessCard({
         numberOfLines={2}
         style={[styles.descriptionText, isDarkMode ? styles.darkMutedText : null]}
       >
-        {business.description}
+        {business.searchMatch?.evidence ? (locale === "uk" ? "З профілю · " : "From the profile · ") + business.searchMatch.evidence : business.description}
       </Text>
       {hasContacts && !canViewContacts ? (
         <View style={[styles.lockedContactNote, isDarkMode ? styles.darkSettingRow : null]}>
@@ -13653,6 +13500,7 @@ function AnnouncementCenter({
 
             {generalCount > 1 && generalCount === announcements.length ? (
               <SecondaryButton
+                isDarkMode={isDarkMode}
                 label={labels.dismissAll}
                 onPress={() => {
                   onDismissAll();
@@ -13704,7 +13552,7 @@ function getWalkthroughSteps(labels: Record<string, string>): AppTourStep[] {
     {
       focus: "profileControls",
       Icon: UserRound,
-      profilePanel: "account",
+      profilePanel: "overview",
       tab: "profile",
       target: labels.walkthroughProfileTarget,
       title: labels.walkthroughProfileTitle,
@@ -14461,6 +14309,7 @@ function ContentImageCarousel({
 }
 
 function BusinessScreen({
+  onRefresh,
   business,
   canViewContacts,
   isDarkMode,
@@ -14477,6 +14326,7 @@ function BusinessScreen({
   onToggleSavedBusiness,
   saveBusyBusinessId,
 }: {
+  onRefresh: () => Promise<void>;
   business: Business;
   canViewContacts: boolean;
   isDarkMode: boolean;
@@ -14493,6 +14343,7 @@ function BusinessScreen({
   onToggleSavedBusiness: (business: Business) => void;
   saveBusyBusinessId: string | null;
 }) {
+  const refreshControl = usePageRefresh(onRefresh, isDarkMode, locale);
   const contacts = getBusinessContacts(business, labels);
   const [activeModalTab, setActiveModalTab] = useState<
     "about" | "services" | "events" | "products"
@@ -14559,7 +14410,7 @@ function BusinessScreen({
   }
 
   return (
-    <KeyboardAwareScreen contentContainerStyle={styles.businessScreenContent}>
+    <KeyboardAwareScreen refreshControl={refreshControl} contentContainerStyle={styles.businessScreenContent}>
       <View style={styles.businessTopBar}>
         <Pressable
           accessibilityLabel={labels.previous}
@@ -14900,14 +14751,14 @@ function TabButton({
   const shouldShowBadge = badgeCount > 0 || Boolean(hasBadge);
 
   return (
-    <Pressable
+    <BrandPressable
       accessibilityLabel={label}
       accessibilityRole="button"
       onPress={onPress}
       style={[styles.tabButton, active ? styles.activeTabButton : null]}
     >
       <Icon
-        color={active ? "#FFFFFF" : isDarkMode ? "#E5E5EA" : "#6E6E73"}
+        color={active ? brand.ink : isDarkMode ? "#E5E5EA" : "#6E6E73"}
         size={21}
         strokeWidth={2.6}
       />
@@ -14918,7 +14769,7 @@ function TabButton({
           ) : null}
         </View>
       ) : null}
-    </Pressable>
+    </BrandPressable>
   );
 }
 
@@ -14942,7 +14793,7 @@ function CategoryPicker({
     ? [{ name: { en: labels.all, uk: labels.all }, slug: "all" }, ...categories]
     : categories;
   const selectedLabel =
-    selectedSlug === "all" ? labels.all : getCategoryName(selectedSlug, locale);
+    !selectedSlug ? labels.chooseCategory : selectedSlug === "all" ? labels.all : getCategoryName(selectedSlug, locale);
 
   function handleSelect(slug: string) {
     onSelect(slug);
@@ -14962,14 +14813,7 @@ function CategoryPicker({
         <Text style={[styles.categoryPickerText, isDarkMode ? styles.darkText : null]}>
           {selectedLabel}
         </Text>
-        <Text
-          style={[
-            styles.categoryPickerChevron,
-            isDarkMode ? styles.darkAccentText : null,
-          ]}
-        >
-          v
-        </Text>
+        <ChevronDown size={17} color={isDarkMode ? brand.lilac : brand.ink} />
       </Pressable>
 
       <Modal
@@ -15123,17 +14967,18 @@ function LocationPicker({
         <Pressable
           accessibilityLabel={`${labels.chooseLocation}, ${value || labels.allCanada}`}
           accessibilityRole="button"
+          accessibilityState={{ expanded: isOpen }}
           onPress={() => {
             setDraft("");
             setIsOpen(true);
           }}
-          style={[styles.locationPickerChip, isDarkMode ? styles.darkIconBox : null]}
+          style={[styles.locationPickerChip, isDarkMode && styles.darkCard]}
         >
           <MapPin color={iconColor} size={15} strokeWidth={2.4} />
           <Text numberOfLines={1} style={[styles.locationPickerChipText, isDarkMode ? styles.darkText : null]}>
             {value || labels.allCanada}
           </Text>
-          <ChevronDown color={iconColor} size={15} />
+          <ChevronDown color={iconColor} size={16} strokeWidth={2.3} />
         </Pressable>
       ) : <View style={styles.locationPickerRow}>
         <TextInput
@@ -15169,7 +15014,7 @@ function LocationPicker({
         transparent
         visible={isOpen}
       >
-        <View style={styles.pickerBackdrop}>
+        <View style={[styles.pickerBackdrop, styles.locationPickerBackdrop]}>
           <Pressable
             accessibilityRole="button"
             onPress={() => setIsOpen(false)}
@@ -15178,7 +15023,7 @@ function LocationPicker({
           <View
             style={[
               styles.locationPickerSheet,
-              isDarkMode ? styles.darkPickerSheet : null,
+              isDarkMode && styles.darkCard,
             ]}
           >
             <View style={[styles.pickerHeader, isDarkMode ? styles.darkPickerHeader : null]}>
@@ -15239,6 +15084,8 @@ function LocationPicker({
                 return (
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel={optionLabel}
+                    accessibilityState={{ selected: isSelected }}
                     disabled={
                       isCurrentLocationOption && isResolvingCurrentLocation
                     }
@@ -15248,38 +15095,21 @@ function LocationPicker({
                     }}
                     style={[
                       styles.locationOption,
-                      isDarkMode ? styles.darkPickerOption : null,
+                      isDarkMode && styles.darkCard,
                       isSelected ? styles.activeLocationOption : null,
-                      isDarkMode && isSelected ? styles.darkActiveOption : null,
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.locationOptionIcon,
-                        isDarkMode ? styles.darkIconBox : null,
-                      ]}
-                    >
-                      <MapPin
-                        color={isDarkMode ? "#E5E5EA" : "#6E6E73"}
-                        size={17}
-                        strokeWidth={2.5}
-                      />
-                    </View>
+                    <MapPin accessible={false} color={isSelected ? brand.ink : iconColor} size={17} />
                     <Text
                       style={[
                         styles.locationOptionText,
                         isDarkMode ? styles.darkText : null,
                         isSelected ? styles.activeLocationOptionText : null,
-                        isDarkMode && isSelected ? styles.darkActiveOptionText : null,
                       ]}
                     >
                       {optionLabel}
                     </Text>
-                    {isSelected ? (
-                      <Text style={styles.categoryOptionCheck}>
-                        {labels.selected}
-                      </Text>
-                    ) : null}
+                    {isSelected && <Check accessible={false} color={brand.ink} size={18} strokeWidth={2.5} />}
                   </Pressable>
                 );
               })}
@@ -15295,16 +15125,23 @@ function BusinessKeywordInput({
   isDarkMode,
   labels,
   onChange,
+  onDraftChange,
   value,
 }: {
   isDarkMode: boolean;
   labels: Record<string, string>;
   onChange: (value: string) => void;
+  onDraftChange?: (value: string) => void;
   value: string;
 }) {
   const [draft, setDraft] = useState("");
   const keywords = parseBusinessKeywords(value);
   const canAddMore = keywords.length < BUSINESS_KEYWORD_MAX_COUNT;
+
+  function changeDraft(text: string) {
+    setDraft(text);
+    onDraftChange?.(text);
+  }
 
   function updateKeywords(nextKeywords: string[]) {
     onChange(formatBusinessKeywords(nextKeywords));
@@ -15314,7 +15151,7 @@ function BusinessKeywordInput({
     const draftKeywords = parseBusinessKeywords(draft);
 
     if (!draftKeywords.length || !canAddMore) {
-      setDraft("");
+      changeDraft("");
       return;
     }
 
@@ -15324,7 +15161,7 @@ function BusinessKeywordInput({
     ].slice(0, BUSINESS_KEYWORD_MAX_COUNT);
 
     updateKeywords(nextKeywords);
-    setDraft("");
+    changeDraft("");
   }
 
   function removeKeyword(keyword: string) {
@@ -15364,7 +15201,7 @@ function BusinessKeywordInput({
             <TextInput
               autoCapitalize="none"
               onBlur={addDraft}
-              onChangeText={setDraft}
+              onChangeText={changeDraft}
               onSubmitEditing={addDraft}
               placeholder={labels.keywordsHint}
               placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
@@ -15434,25 +15271,25 @@ function PrimaryButton({
   onPress: () => void;
 }) {
   return (
-    <Pressable
+    <BrandPressable
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
       style={[styles.primaryButton, disabled ? styles.disabledButton : null]}
     >
       <Text style={styles.primaryButtonText}>{label}</Text>
-    </Pressable>
+    </BrandPressable>
   );
 }
 
 function SecondaryButton({
   disabled,
-  isDarkMode = false,
+  isDarkMode,
   label,
   onPress,
 }: {
   disabled?: boolean;
-  isDarkMode?: boolean;
+  isDarkMode: boolean;
   label: string;
   onPress: () => void;
 }) {
@@ -15500,8 +15337,8 @@ function DangerButton({
   );
 }
 
-async function getCurrentMobileLocationLabel() {
-  const permissions = await ExpoLocation.requestForegroundPermissionsAsync();
+async function getCurrentMobileLocationLabel(silent: boolean, fallbackLabel: string) {
+  const permissions = silent ? await ExpoLocation.getForegroundPermissionsAsync() : await ExpoLocation.requestForegroundPermissionsAsync();
 
   if (permissions.status !== ExpoLocation.PermissionStatus.GRANTED) {
     return "";
@@ -15510,12 +15347,15 @@ async function getCurrentMobileLocationLabel() {
   const position = await ExpoLocation.getCurrentPositionAsync({
     accuracy: ExpoLocation.Accuracy.Balanced,
   });
+  if (isInOttawa(position.coords)) return { label: "Ottawa", point: undefined };
   const [address] = await ExpoLocation.reverseGeocodeAsync({
     latitude: position.coords.latitude,
     longitude: position.coords.longitude,
-  });
-
-  return getMobileLocationLabel(address);
+  }).catch(() => []);
+  return {
+    label: getMobileLocationLabel(address) || fallbackLabel,
+    point: { lat: Number(position.coords.latitude.toFixed(3)), lng: Number(position.coords.longitude.toFixed(3)) },
+  };
 }
 
 function getMobileLocationLabel(
@@ -17051,6 +16891,9 @@ function normalize(value: string) {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+const searchControlRadius = 16;
+const brand = { ink: "#211529", yellow: "#FFD54D", paper: "#FAF8FB", lilac: "#F1EBF5", line: "#DED5E5", night: "#17101C", nightCard: "#281D30", nightLine: "#43334D" };
+
 const styles = StyleSheet.create({
   activeCategoryOption: {
     backgroundColor: "#111111",
@@ -17060,18 +16903,11 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
   activeLocationOption: {
-    backgroundColor: "#111111",
-    borderColor: "#111111",
+    backgroundColor: brand.lilac,
+    borderColor: brand.line,
   },
   activeLocationOptionText: {
-    color: "#FFFFFF",
-  },
-  activeDashboardTabButton: {
-    backgroundColor: "#111111",
-    borderColor: "#111111",
-  },
-  activeDashboardTabButtonText: {
-    color: "#FFFFFF",
+    color: brand.ink,
   },
   activeBusinessProfileTabButton: {
     backgroundColor: "#111111",
@@ -17081,7 +16917,7 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
   activeTabButton: {
-    backgroundColor: "#111111",
+    backgroundColor: brand.yellow,
   },
   activeSaveIconButton: {
     backgroundColor: "#111111",
@@ -17564,8 +17400,8 @@ const styles = StyleSheet.create({
   },
   categoryBadge: {
     alignSelf: "flex-start",
-    backgroundColor: "#F3EEE6",
-    borderColor: "#DED5C8",
+    backgroundColor: brand.lilac,
+    borderColor: brand.line,
     borderRadius: 8,
     borderWidth: 1,
     color: "#111111",
@@ -17614,11 +17450,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     minHeight: 52,
     paddingHorizontal: 14,
-  },
-  categoryPickerChevron: {
-    color: "#6E6E73",
-    fontSize: 15,
-    fontWeight: "900",
   },
   categoryPickerList: {
     gap: 10,
@@ -18067,15 +17898,15 @@ const styles = StyleSheet.create({
   },
   discoverySearchButton: {
     alignItems: "center",
-    backgroundColor: "#FFFEFB",
-    borderColor: "#E4DDD2",
+    backgroundColor: brand.lilac,
+    borderColor: brand.line,
     borderWidth: 1,
-    borderRadius: 999,
+    borderRadius: searchControlRadius,
     flexDirection: "row",
     gap: 10,
     marginBottom: 10,
     marginHorizontal: 16,
-    minHeight: 44,
+    minHeight: 54,
     paddingHorizontal: 16,
     shadowColor: "#2B2118",
     shadowOffset: { height: 8, width: 0 },
@@ -18088,11 +17919,8 @@ const styles = StyleSheet.create({
   discoveryStickyHeader: {
     backgroundColor: "#F7F3EC",
     paddingBottom: 10,
-    paddingTop: 62,
+    paddingTop: 12,
     zIndex: 10,
-  },
-  discoveryStickyHeaderWithAnnouncement: {
-    paddingTop: 34,
   },
   discoverySearchHint: {
     color: "#6E6E73",
@@ -18178,43 +18006,13 @@ const styles = StyleSheet.create({
     textAlignVertical: "center",
   },
   discoveryViewerCaption: {
-    gap: 8,
-    maxHeight: 152,
-    overflow: "hidden",
-    paddingBottom: 6,
-    paddingHorizontal: 16,
-    paddingTop: 18,
+    gap: 6, paddingHorizontal: 16, paddingVertical: 12,
   },
-  discoveryViewerCaptionWithHint: {
-    maxHeight: 176,
-    paddingBottom: 16,
+  captionDetailsSheet: {
+    backgroundColor: brand.paper, borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    maxHeight: "78%", padding: 20, paddingBottom: 36, gap: 12,
   },
-  discoveryViewerCaptionExpanded: {
-    backgroundColor: "rgba(247, 243, 236, 0.96)",
-    borderColor: "#E4DDD2",
-    borderTopWidth: 1,
-    marginTop: -122,
-    maxHeight: 286,
-    paddingBottom: 16,
-    paddingTop: 16,
-  },
-  discoveryViewerCaptionScroll: {
-    maxHeight: 190,
-  },
-  discoveryViewerCaptionScrollContent: {
-    gap: 8,
-    paddingBottom: 4,
-  },
-  discoveryViewerCaptionToggle: {
-    alignItems: "center",
-    backgroundColor: "#F8F4ED",
-    borderColor: "#E4DDD2",
-    borderRadius: 999,
-    borderWidth: 1,
-    height: 26,
-    justifyContent: "center",
-    width: 26,
-  },
+  discoveryViewerCaptionScrollContent: { gap: 12, paddingBottom: 8 },
   discoveryViewerCloseButton: {
     alignItems: "center",
     backgroundColor: "rgba(255, 254, 251, 0.92)",
@@ -18230,7 +18028,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 10,
     paddingHorizontal: 16,
-    paddingTop: 66,
+    paddingTop: 8,
   },
   discoveryViewerImage: {
     height: "100%",
@@ -18239,7 +18037,8 @@ const styles = StyleSheet.create({
   discoveryViewerImageFrame: {
     alignSelf: "center",
     backgroundColor: "#EFEAE2",
-    height: DISCOVERY_VIEWER_IMAGE_HEIGHT,
+    flex: 1,
+    minHeight: 0,
     marginTop: 10,
     overflow: "hidden",
     width: "100%",
@@ -18306,17 +18105,9 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   discoveryViewerPage: {
-    height: DISCOVERY_VIEWER_HEIGHT,
-    paddingBottom: 146,
+    overflow: "hidden",
   },
-  discoveryViewerScrollHint: {
-    alignItems: "center",
-    alignSelf: "center",
-    height: 28,
-    justifyContent: "center",
-    marginTop: 16,
-    width: 42,
-  },
+  discoveryPagerViewport: { flex: 1, marginBottom: TAB_BAR_BOTTOM + TAB_BAR_HEIGHT + 6 },
   discoveryViewerShell: {
     ...StyleSheet.absoluteFill,
     backgroundColor: "#F7F3EC",
@@ -18897,8 +18688,8 @@ const styles = StyleSheet.create({
     opacity: 0.72,
   },
   darkCard: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#2C2C2E",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
   },
   darkAccentText: {
     color: "#0A84FF",
@@ -18921,8 +18712,8 @@ const styles = StyleSheet.create({
     color: "#F5F5F7",
   },
   darkBusinessCard: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#2C2C2E",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
     shadowColor: "#000000",
     shadowOpacity: 0.18,
   },
@@ -18932,10 +18723,6 @@ const styles = StyleSheet.create({
   },
   darkContentItemBody: {
     backgroundColor: "#1C1C1E",
-  },
-  darkDiscoveryViewerCaptionExpanded: {
-    backgroundColor: "rgba(0, 0, 0, 0.94)",
-    borderColor: "#2C2C2E",
   },
   darkEventContentCard: {
     backgroundColor: "#1C1C1E",
@@ -19028,8 +18815,8 @@ const styles = StyleSheet.create({
     color: "#F5F5F7",
   },
   darkSecondaryButton: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#3A3A3C",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
   },
   darkSecondaryButtonText: {
     color: "#F5F5F7",
@@ -19039,8 +18826,8 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255, 255, 255, 0.12)",
   },
   darkInput: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#3A3A3C",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
     color: "#F5F5F7",
   },
   darkKeywordChip: {
@@ -19076,16 +18863,16 @@ const styles = StyleSheet.create({
     shadowColor: "#000000",
   },
   darkSafeArea: {
-    backgroundColor: "#000000",
+    backgroundColor: brand.night,
   },
   darkSettingRow: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#2C2C2E",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
   },
   darkTabBar: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#F5F5F7",
-    shadowColor: "#FFFFFF",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
+    shadowColor: brand.night,
     shadowOpacity: 0.24,
     shadowRadius: 22,
   },
@@ -19168,59 +18955,48 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     width: 68,
   },
-  dashboardTabButton: {
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderColor: "#E5E5EA",
-    borderRadius: 14,
-    borderWidth: 1,
-    flexBasis: "47%",
-    flexGrow: 1,
-    flexShrink: 0,
-    justifyContent: "center",
-    minHeight: 48,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  businessHeading: { marginHorizontal: 16, gap: 4 },
+  registrationProgress: { flexDirection: "row", gap: 6 },
+  registrationSegment: { flex: 1, height: 4, borderRadius: 2, backgroundColor: brand.line },
+  darkRegistrationSegment: { backgroundColor: brand.nightLine },
+  registrationComplete: { backgroundColor: brand.ink },
+  darkRegistrationComplete: { backgroundColor: brand.yellow },
+  registrationSectionTitle: { flexDirection: "row", alignItems: "center", gap: 10 },
+  businessStepTitle: { flex: 1, color: brand.ink, fontSize: 22, fontWeight: "800" },
+  businessStepCount: { color: "#665A6C", fontWeight: "700", fontSize: 14 },
+  businessWelcome: { marginHorizontal: 16, padding: 20, gap: 16, borderRadius: 22, backgroundColor: brand.lilac },
+  businessWelcomeIcon: { alignItems: "center", justifyContent: "center", backgroundColor: brand.yellow, borderRadius: 15, width: 52, height: 52 },
+  businessWelcomeTitle: { color: brand.ink, fontSize: 21, fontWeight: "700", lineHeight: 28 },
+  ownerIdentity: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: brand.lilac, padding: 16, borderRadius: 18 },
+  ownerLogo: { width: 52, height: 52, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 14, backgroundColor: "#FFF" },
+  ownerBusinessName: { color: brand.ink, fontSize: 22, lineHeight: 26, fontWeight: "800" },
+  ownerListingRow: { minHeight: 58, paddingVertical: 8 },
+  ownerListingCount: { color: "#665A6C", fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  accountMenuGroup: { marginHorizontal: 12 },
+  profileEditLink: { color: brand.ink, fontSize: 14, fontWeight: "700", marginTop: 5 },
+  profileMenu: { gap: 10, paddingHorizontal: 16 },
+  profileMenuTitle: { color: brand.ink, fontSize: 30, fontWeight: "900", marginBottom: 8 },
+  profileMenuRow: {
+    alignItems: "center", flexDirection: "row", gap: 14,
+    minHeight: 76, padding: 14,
   },
-  compactDashboardTabButton: {
-    flexBasis: 0,
-    flexShrink: 1,
-    minHeight: 44,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+  profileAccountRow: { backgroundColor: brand.lilac, borderRadius: 18 },
+  profileGroupLabel: { color: "#665A6C", fontSize: 14, fontWeight: "700", marginTop: 14 },
+  profileMenuGroup: { backgroundColor: "#FFFFFF", borderRadius: 18, borderWidth: 1, borderColor: brand.line },
+  profileMenuDivider: { height: StyleSheet.hairlineWidth, backgroundColor: brand.line, marginLeft: 70 },
+  profileMenuPressed: { opacity: 0.75 },
+  profileMenuIcon: {
+    width: 42, height: 42, borderRadius: 13, alignItems: "center",
+    justifyContent: "center", backgroundColor: brand.lilac,
   },
-  dashboardTabButtonText: {
-    color: "#111111",
-    fontSize: 13,
-    fontWeight: "900",
-    lineHeight: 16,
-    textAlign: "center",
+  profileMenuLabel: { color: brand.ink, fontSize: 17, fontWeight: "800" },
+  profileMenuDetail: { color: "#665A6C", fontSize: 14, marginTop: 2 },
+  profileBackButton: {
+    alignSelf: "flex-start", alignItems: "center", flexDirection: "row", gap: 3,
+    marginHorizontal: 12, minHeight: 44, paddingRight: 12,
   },
-  compactDashboardTabButtonText: {
-    fontSize: 12,
-    lineHeight: 15,
-  },
-  dashboardTabs: {
-    backgroundColor: "#F5F5F7",
-    borderColor: "#E5E5EA",
-    borderRadius: 18,
-    borderWidth: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginHorizontal: 12,
-    padding: 6,
-  },
-  profilePanelTabs: {
-    backgroundColor: "#F5F5F7",
-    borderColor: "#E5E5EA",
-    borderRadius: 18,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 6,
-    marginHorizontal: 12,
-    padding: 6,
-  },
+  profileBackText: { color: brand.ink, fontSize: 15, fontWeight: "700" },
+  profileSectionTitle: { color: brand.ink, fontSize: 26, fontWeight: "900", marginHorizontal: 16 },
   emptyState: {
     backgroundColor: "#FFFFFF",
     borderColor: "#E4DDD2",
@@ -19528,7 +19304,7 @@ const styles = StyleSheet.create({
   },
   homeHero: {
     backgroundColor: "#FFFEFB",
-    borderColor: "#E4DDD2",
+    borderColor: brand.line,
     borderWidth: 1,
     borderLeftWidth: 0,
     borderRadius: 0,
@@ -19543,14 +19319,7 @@ const styles = StyleSheet.create({
     lineHeight: 23,
   },
   homeBrand: {
-    alignSelf: "center",
-    color: "#111111",
-    fontSize: 30,
-    fontWeight: "900",
-    letterSpacing: 0.4,
-    lineHeight: 36,
-    marginBottom: -2,
-    marginTop: 10,
+    alignSelf: "center", width: 52, height: 52, marginTop: 2, marginBottom: 10,
   },
   homeLoadingBadge: {
     alignSelf: "flex-start",
@@ -19643,8 +19412,8 @@ const styles = StyleSheet.create({
   },
   homeLoadingSearchCard: {
     alignItems: "center",
-    backgroundColor: "#F8F4ED",
-    borderColor: "#E4DDD2",
+    backgroundColor: brand.lilac,
+    borderColor: brand.line,
     borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
@@ -19670,13 +19439,13 @@ const styles = StyleSheet.create({
   },
   homeSearchButton: {
     alignItems: "center",
-    backgroundColor: "#F8F4ED",
-    borderColor: "#DED5C8",
-    borderRadius: 12,
+    backgroundColor: brand.lilac,
+    borderColor: brand.line,
+    borderRadius: searchControlRadius,
     borderWidth: 1,
     flexDirection: "row",
     gap: 12,
-    minHeight: 62,
+    minHeight: 54,
     paddingHorizontal: 14,
   },
   homeSearchText: {
@@ -20036,7 +19805,7 @@ const styles = StyleSheet.create({
     lineHeight: 36,
   },
   homeScreenContent: {
-    paddingTop: 44,
+    paddingTop: 12,
   },
   homeScreenContentWithAnnouncement: {
     paddingTop: 16,
@@ -20149,25 +19918,20 @@ const styles = StyleSheet.create({
     gap: 10,
     justifyContent: "space-between",
   },
+  locationPickerBackdrop: {
+    backgroundColor: "rgba(16, 10, 22, 0.42)",
+  },
   locationOption: {
     alignItems: "center",
     backgroundColor: "#FFFFFF",
     borderColor: "#E5E5EA",
-    borderRadius: 16,
+    borderRadius: searchControlRadius,
     borderWidth: 1,
     flexDirection: "row",
     gap: 12,
-    minHeight: 58,
+    minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 13,
-  },
-  locationOptionIcon: {
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    height: 34,
-    justifyContent: "center",
-    width: 34,
   },
   locationOptionText: {
     color: "#111111",
@@ -20187,18 +19951,20 @@ const styles = StyleSheet.create({
   },
   locationPickerChip: {
     alignItems: "center",
-    backgroundColor: "#FFFEFB",
-    borderColor: "#E4DDD2",
-    borderRadius: 999,
+    backgroundColor: brand.lilac,
+    borderColor: brand.line,
+    borderRadius: searchControlRadius,
     borderWidth: 1,
     flexDirection: "row",
-    gap: 6,
-    maxWidth: "64%",
-    minHeight: 44,
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+    minHeight: 52,
     paddingHorizontal: 11,
     paddingVertical: 5,
   },
   locationPickerChipText: {
+    flex: 1,
     color: "#111111",
     flexShrink: 1,
     fontSize: 13,
@@ -20757,14 +20523,14 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     alignItems: "center",
-    backgroundColor: "#6E6E73",
-    borderRadius: 14,
+    backgroundColor: brand.yellow,
+    borderRadius: searchControlRadius,
     minHeight: 52,
     justifyContent: "center",
     paddingHorizontal: 18,
   },
   primaryButtonText: {
-    color: "#FFFFFF",
+    color: brand.ink,
     fontSize: 16,
     fontWeight: "900",
   },
@@ -21082,7 +20848,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 28,
   },
   safeArea: {
-    backgroundColor: "#F7F3EC",
+    backgroundColor: brand.paper,
     flex: 1,
   },
   screen: {
@@ -21094,15 +20860,24 @@ const styles = StyleSheet.create({
     paddingBottom: 138,
     paddingTop: 12,
   },
-  searchScreenContent: {
-    paddingTop: 56,
+  relatedResultsHint: {
+    marginHorizontal: 16,
+    marginTop: -8,
+    color: "#62566B",
+    fontSize: 14,
+    lineHeight: 20,
   },
-  searchScreenContentWithAnnouncement: {
-    paddingTop: 28,
+  searchLoadingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  searchPlaceRow: {
+    alignItems: "stretch",
+    flexDirection: "row",
+    gap: 8,
   },
   searchCompactPanel: {
     gap: 10,
-    marginTop: -10,
     paddingHorizontal: 16,
   },
   searchFilterIconButton: {
@@ -21116,8 +20891,8 @@ const styles = StyleSheet.create({
     width: 42,
   },
   searchFilterIconButtonActive: {
-    backgroundColor: "#111111",
-    borderColor: "#111111",
+    backgroundColor: brand.ink,
+    borderColor: brand.ink,
   },
   darkSearchFilterIconButtonActive: {
     backgroundColor: "#F5F5F7",
@@ -21189,14 +20964,16 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   searchKeywordRow: {
+    flex: 1,
+    minWidth: 0,
     alignItems: "center",
     backgroundColor: "#FFFEFB",
-    borderColor: "#D8CFC2",
-    borderRadius: 999,
+    borderColor: brand.line,
+    borderRadius: searchControlRadius,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
-    minHeight: 58,
+    minHeight: 54,
     paddingLeft: 16,
     paddingRight: 8,
     shadowColor: "#2B2118",
@@ -21272,14 +21049,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
-  searchModeHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 12,
-    justifyContent: "space-between",
-    marginBottom: 2,
-    paddingHorizontal: 16,
-  },
+  searchInputRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  searchBackButton: { width: 44, minHeight: 48, alignItems: "center", justifyContent: "center" },
   searchModeTitle: {
     color: "#111111",
     flex: 1,
@@ -21508,7 +21279,7 @@ const styles = StyleSheet.create({
   messageThreadShell: {
     flex: 1,
     gap: 12,
-    paddingTop: 64,
+    paddingTop: 12,
   },
   messageBackButton: {
     alignItems: "center",
@@ -21569,10 +21340,11 @@ const styles = StyleSheet.create({
   },
   tabBar: {
     backgroundColor: "#FFFFFF",
-    borderColor: "#E5E5EA",
+    borderColor: brand.line,
     borderRadius: 999,
     borderWidth: 1,
-    bottom: 36,
+    bottom: TAB_BAR_BOTTOM,
+    minHeight: TAB_BAR_HEIGHT,
     elevation: 30,
     flexDirection: "row",
     gap: 4,
@@ -21580,7 +21352,7 @@ const styles = StyleSheet.create({
     padding: 4,
     position: "absolute",
     right: "6%",
-    shadowColor: "#FFFFFF",
+    shadowColor: brand.ink,
     shadowOffset: { height: 0, width: 0 },
     shadowOpacity: 0.32,
     shadowRadius: 18,

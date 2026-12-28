@@ -53,7 +53,7 @@
         {
           "image": "./assets/kolo-splash.png",
           "resizeMode": "contain",
-          "backgroundColor": "#E1D4C2",
+          "backgroundColor": "#F1EBF5",
           "imageWidth": 200
         }
       ],
@@ -72,7 +72,7 @@
       [
         "expo-notifications",
         {
-          "color": "#111111",
+          "color": "#543262",
           "defaultChannel": "default"
         }
       ],
