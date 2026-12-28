@@ -1,4 +1,5 @@
-import { discoveryReason, outingDates, type LocalDiscovery } from "@/lib/local-discovery";
+import { isBroadParachuteSearch, withRelatedActivities } from "../../shared/related-activities";
+import { discoveryReason, generalDiscovery, outingDates, type LocalDiscovery } from "@/lib/local-discovery";
 import { categories, cities } from "@/lib/data";
 import {
   getDistanceInKm,
@@ -170,6 +171,14 @@ export async function searchDirectory({
 
     return !localOnly && business.servesAllCanada ? [{ ...business, nationwideFallback: true }] : [];
   });
+  function withAlternatives(businesses: Business[], suggestions: Business[]) {
+    const ranked = { businesses, suggestions };
+    if (!isBroadParachuteSearch(query ?? "")) return ranked;
+    return withRelatedActivities<Business>(query ?? "", filteredBusinesses.filter(b => !b.nationwideFallback),
+      ranked, (business, evidence) => ({
+        ...stripListingSignals(business), searchMatch: { reason: "description", score: 0, evidence: redact(evidence) },
+      }));
+  }
   if (discovery) {
     const now = Date.now();
     const ranges = new Map<string, ReturnType<typeof outingDates>>();
@@ -207,7 +216,7 @@ export async function searchDirectory({
     });
 
     if (!intent?.visit || !relevance) {
-      return { businesses: keywordVenues, suggestions: keywordVenues.length ? [] : suggestions };
+      return withAlternatives(keywordVenues, keywordVenues.length ? [] : suggestions);
     }
     const shortlist = ranked.sort((a, b) => b.score - a.score).slice(0, 30).map(row => row.business);
     const selected = await selectListings(query ?? "", shortlist, relevance, true, {
@@ -217,7 +226,7 @@ export async function searchDirectory({
     if (selected === null) {
       // Keep specific requests out of a general venue list on provider failure.
       const fallback = intent.visit.preference ? [] : keywordVenues;
-      return { businesses: fallback, suggestions: fallback.length || intent.visit.preference ? [] : suggestions };
+      return withAlternatives(fallback, fallback.length || intent.visit.preference ? [] : suggestions);
     }
     const leads: Business[] = [];
     for (const { business, evidence, kind } of selected) {
@@ -227,7 +236,19 @@ export async function searchDirectory({
         ? redact(scheduled).slice(0, 180) : evidence };
       (kind === "direct" ? matches : leads).push(card);
     }
-    return { businesses: matches, suggestions: leads };
+    // Broad questions have no additional constraints for the model to verify.
+    // Preserve profile-backed venues and dated events even if the model omitted them.
+    if (generalDiscovery(query ?? "", discovery)) {
+      const seen = new Set(matches.map(card => card.id));
+      for (const venue of keywordVenues) {
+        if (!seen.has(venue.id)) {
+          matches.push(venue);
+          seen.add(venue.id);
+        }
+      }
+      return withAlternatives(matches, leads.filter(card => !seen.has(card.id)));
+    }
+    return withAlternatives(matches, leads);
   }
   if (!searchIntent.normalizedQuery) {
     return {
@@ -287,7 +308,7 @@ export async function searchDirectory({
         card.searchMatch = { ...(card.searchMatch ?? { reason: "description", score: 0 }), evidence };
         (kind === "direct" ? matches : suggestions).push(card);
       }
-      if (matches.length || suggestions.length) return { businesses: matches, suggestions };
+      if (matches.length || suggestions.length) return withAlternatives(matches, suggestions);
       // Never promote an empty model selection to direct matches. A public
       // provider phrase can still support a contact for an unverified detail.
       askOnly = true;
@@ -324,7 +345,7 @@ export async function searchDirectory({
     else if (suggestions.length < 3) suggestions.push(card);
     if (askOnly && suggestions.length === 3) break;
   }
-  return { businesses: matches, suggestions: matches.length ? [] : suggestions };
+  return withAlternatives(matches, matches.length ? [] : suggestions);
 }
 
 async function fetchSearchRelevanceMatches({

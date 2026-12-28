@@ -1,5 +1,5 @@
 import { Alert, Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
-import { ExternalLink, Heart, Pin } from "lucide-react-native";
+import { ExternalLink, Heart } from "lucide-react-native";
 
 import { robobroCampaign, robobroCopy } from "../../../shared/robobro";
 import { trackMobileAnalyticsEvent } from "../analytics";
@@ -20,7 +20,6 @@ export function RoboBroCampaignCard({
   const isPost = placement === "feed";
   const foreground = isDarkMode ? "#F5F5F7" : "#111111";
   const muted = isDarkMode ? "#B9B9C0" : "#62626A";
-  const BadgeIcon = isPost ? Pin : Heart;
 
   async function openFundraiser() {
     void trackMobileAnalyticsEvent({
@@ -50,9 +49,9 @@ export function RoboBroCampaignCard({
       testID={`robobro-${placement}`}
     >
       <View style={styles.badgeRow}>
-        <BadgeIcon accessible={false} color={muted} size={14} />
+        <Heart accessible={false} color={muted} size={14} />
         <Text style={[styles.badge, { color: muted }]}>
-          {isPost ? `${labels.pinned} · Kolo` : labels.badge}
+          {isPost ? `${labels.badge} · Kolo` : labels.badge}
         </Text>
       </View>
       <View style={styles.imageFrame}>
