@@ -1,3 +1,4 @@
+import { getEventTimeZone } from "@/lib/event-local-time";
 import type { Metadata } from "next";
 import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { ArrowUpRight, Bookmark, CalendarDays, ChevronRight, Clock3, MapPin } from "lucide-react";
@@ -21,21 +22,6 @@ export const metadata: Metadata = {
   title: "Kolo Events",
   description: "Upcoming Ukrainian community events and Kolo meetups across Canada.",
 };
-
-const timeZones: Record<string, string> = {
-  BC: "America/Vancouver",
-  AB: "America/Edmonton",
-  SK: "America/Regina",
-  MB: "America/Winnipeg",
-  NB: "America/Moncton",
-  NS: "America/Halifax",
-  PE: "America/Halifax",
-  NL: "America/St_Johns",
-};
-
-function getEventTimeZone(slug: string) {
-  return timeZones[getCity(slug)?.province ?? ""] ?? "America/Toronto";
-}
 
 export default async function EventsPage({
   searchParams,

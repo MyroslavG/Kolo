@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import { copy, type Locale } from "@/lib/i18n";
+import { nearbyCityLabel } from "@/lib/location";
 import type { City } from "@/lib/types";
 
 type SearchLocationAutoFilterProps = {
@@ -73,7 +74,7 @@ export function SearchLocationAutoFilter({
     request.current.then(
       (position) => {
         if (!active) return;
-        const nearestCity = getNearestCityName(cities, {
+        const nearestCity = nearbyCityLabel(cities, {
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
         });
@@ -86,7 +87,7 @@ export function SearchLocationAutoFilter({
 
         params.set(
           "near",
-          nearestCity ?? copy[locale].search.currentLocation,
+          nearestCity || copy[locale].search.currentLocation,
         );
         params.set("lat", position.coords.latitude.toFixed(6));
         params.set("lng", position.coords.longitude.toFixed(6));
@@ -146,50 +147,4 @@ function getBaseParams({
   }
 
   return params;
-}
-
-function getNearestCityName(
-  cities: City[],
-  coordinates: { latitude: number; longitude: number },
-) {
-  let nearestCity: City | undefined;
-  let nearestDistance = Number.POSITIVE_INFINITY;
-
-  for (const city of cities) {
-    const distance = getDistanceInKm(coordinates, city.coordinates);
-
-    if (distance < nearestDistance) {
-      nearestCity = city;
-      nearestDistance = distance;
-    }
-  }
-
-  return nearestCity?.name;
-}
-
-function getDistanceInKm(
-  first: { latitude: number; longitude: number },
-  second: { latitude: number; longitude: number },
-) {
-  const earthRadiusInKm = 6371;
-  const latitudeDistance = toRadians(second.latitude - first.latitude);
-  const longitudeDistance = toRadians(second.longitude - first.longitude);
-  const firstLatitude = toRadians(first.latitude);
-  const secondLatitude = toRadians(second.latitude);
-  const haversine =
-    Math.sin(latitudeDistance / 2) * Math.sin(latitudeDistance / 2) +
-    Math.sin(longitudeDistance / 2) *
-      Math.sin(longitudeDistance / 2) *
-      Math.cos(firstLatitude) *
-      Math.cos(secondLatitude);
-
-  return (
-    earthRadiusInKm *
-    2 *
-    Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
-  );
-}
-
-function toRadians(value: number) {
-  return (value * Math.PI) / 180;
 }

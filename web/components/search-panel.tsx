@@ -286,7 +286,6 @@ export function SearchPanel({
                     nearbySuggestion: labels.search.nearbySuggestion,
                   }}
                   onCoordinatesChange={setLocationCoordinates}
-                  autoDetect={!defaultCity && !defaultLocation}
                 />
                 <div data-search-field className="grid min-w-0 grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-x-3 rounded-2xl border border-foreground/10 bg-muted/50 px-3 py-2 focus-within:border-[#705282] dark:focus-within:border-[#ffd54d]">
                   <Tags
