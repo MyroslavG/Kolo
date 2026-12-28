@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Check, Share2 } from "lucide-react";
 
 import type { Locale } from "@/lib/i18n";
@@ -28,6 +28,14 @@ export function ShareLinkButton({
   variant = "icon",
 }: ShareLinkButtonProps) {
   const [copied, setCopied] = useState(false);
+  const reset = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(reset.current), []);
+
+  function confirmCopy() {
+    window.clearTimeout(reset.current);
+    setCopied(true);
+    reset.current = window.setTimeout(() => setCopied(false), 1800);
+  }
   const labels =
     locale === "uk"
       ? {
@@ -57,8 +65,7 @@ export function ShareLinkButton({
       }
 
       await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      confirmCopy();
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
         return;
@@ -66,8 +73,7 @@ export function ShareLinkButton({
 
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1800);
+        confirmCopy();
       }
     }
   }
@@ -85,11 +91,10 @@ export function ShareLinkButton({
       title={label}
       type="button"
     >
-      {copied ? (
-        <Check className="h-4 w-4" strokeWidth={2.7} />
-      ) : (
-        <Share2 className="h-4 w-4" strokeWidth={2.7} />
-      )}
+      <span aria-hidden className="copy-status grid size-4 place-items-center" data-copied={copied}>
+        <Share2 className="col-start-1 row-start-1 size-4" strokeWidth={2.7} />
+        <Check className="col-start-1 row-start-1 size-4" strokeWidth={2.7} />
+      </span>
       {variant === "full" ? <span>{label}</span> : null}
     </button>
   );

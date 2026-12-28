@@ -158,3 +158,158 @@
     }
   }
 }
+
+
+/* Kolo motion uses individual transforms so press feedback composes with
+   existing Tailwind positioning, hover transforms and focus outlines. */
+.kolo-language[data-language="en"] > span {
+  transform: translateX(100%);
+}
+
+.theme-rays {
+  transform-origin: center;
+}
+
+.dark .theme-disc {
+  r: 9px;
+}
+
+.dark .theme-shadow {
+  transform: translate(-8px, 8px);
+}
+
+.dark .theme-rays {
+  opacity: 0;
+  transform: rotate(40deg) scale(.5);
+}
+
+.copy-status > svg:last-child,
+.copy-status[data-copied="true"] > svg:first-child {
+  opacity: 0;
+  transform: rotate(-24deg) scale(.55);
+}
+
+.copy-status[data-copied="true"] > svg:last-child {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+.search-filters {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.search-filters[data-expanded="false"] {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.search-filters > div {
+  overflow: clip;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --kolo-ease: cubic-bezier(.2,.75,.25,1);
+  }
+
+  :is(button, [data-press], [data-pressable]):not(:disabled):not([aria-disabled="true"]) {
+    transition-property: scale, transform, background-color, border-color, box-shadow, color, opacity;
+    transition-duration: 140ms;
+    transition-timing-function: var(--kolo-ease);
+  }
+
+  :is(button, [data-press], [data-pressable]):not(:disabled):not([aria-disabled="true"]):active {
+    scale: .97;
+    transition-duration: 100ms;
+  }
+
+  .kolo-language > span {
+    transition: transform 180ms var(--kolo-ease);
+  }
+
+  .theme-symbol > :is(circle, path),
+  .theme-shadow,
+  .copy-status > svg {
+    transition: transform 160ms var(--kolo-ease), opacity 120ms ease-out;
+  }
+
+  .theme-disc {
+    transition: r 160ms var(--kolo-ease);
+  }
+
+  .search-filters {
+    transition: grid-template-rows 190ms var(--kolo-ease), opacity 140ms ease-out, visibility 190ms;
+  }
+
+  .search-filters[data-expanded="true"] {
+    transition-delay: 0ms, 25ms, 0ms;
+  }
+
+  .keyword-undo {
+    animation: undo-appear 150ms var(--kolo-ease);
+  }
+
+  @keyframes undo-appear {
+    from { opacity: 0; translate: 0 3px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+
+  /* Radix watches the closing animation name before unmounting. Let CSS
+     transitions own the geometry so pressing Escape mid-open reverses it. */
+  [data-tile-dialog][data-state] {
+    --tile-closed: translate(-50%, -50%) translate(var(--tile-offset, 0 0))
+      scale(var(--tile-width, .96), var(--tile-height, .96));
+    transform: translate(-50%, -50%) translate(0, 0) scale(1);
+    transition: transform 215ms var(--kolo-ease), opacity 140ms ease-out;
+    animation: none;
+  }
+
+  [data-tile-dialog][data-state="closed"] {
+    opacity: 0;
+    transform: var(--tile-closed);
+    transition-duration: 165ms, 125ms;
+    animation: tile-presence 165ms linear;
+  }
+
+  @starting-style {
+    [data-tile-dialog][data-state="open"] {
+      opacity: 0;
+      transform: var(--tile-closed);
+    }
+  }
+
+  @keyframes tile-presence {
+    from { visibility: visible; }
+    to { visibility: visible; }
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .search-submit > span {
+    translate: var(--pull, 0 0);
+    transition: translate 180ms var(--kolo-ease), background-color 140ms ease-out;
+  }
+
+  .search-submit:hover > span {
+    background-color: #ffe389;
+    transition-duration: 105ms, 140ms;
+  }
+
+  .search-submit:is(:active, :focus-visible) > span {
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+
+  .theme-symbol * { transition: none !important; }
+
+  :is(button, [data-press], [data-pressable], [role="dialog"], [data-state], .kolo-language, .search-filters),
+  :is(button, [data-press], [data-pressable], [role="dialog"], .kolo-language) :is(svg, span) {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}

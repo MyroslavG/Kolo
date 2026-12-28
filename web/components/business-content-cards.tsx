@@ -1,6 +1,7 @@
 "use client";
 
 import { NavigationLink as Link } from "@/components/navigation-feedback";
+import { useDirectionalSlide } from "@/components/ui/motion";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -159,6 +160,7 @@ export function BusinessContentCards({
                 : "rounded-3xl border border-foreground/10 shadow-sm hover:border-[#705282]/40 hover:shadow-md",
             )}
             key={`${entry.business?.slug ?? "content"}-${entry.item.id}`}
+            data-pressable=""
             onClick={() => setSelectedEntry(entry)}
             onKeyDown={(event) => {
               if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
@@ -278,6 +280,7 @@ export function BusinessContentTiles({
             <article
               className="group relative aspect-[4/5] overflow-hidden rounded-2xl bg-muted text-left ring-1 ring-border/70 transition hover:ring-2 hover:ring-foreground/30"
               key={`${entry.business?.slug ?? "content"}-${entry.item.id}`}
+              data-pressable=""
               onClick={() => setSelectedEntry(entry)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
@@ -686,6 +689,13 @@ function ContentImageGallery({
 }) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const activeImageUrl = imageUrls[activeImageIndex];
+  const slide = useDirectionalSlide<HTMLImageElement>(activeImageUrl ?? "");
+
+  function changePhoto(delta: number) {
+    slide.direction.current = delta;
+    setActiveImageIndex((index) => (index + delta + imageUrls.length) % imageUrls.length);
+  }
+
   const hasMultipleImages = imageUrls.length > 1;
   const imageUrlsKey = imageUrls.join("|");
 
@@ -703,6 +713,7 @@ function ContentImageGallery({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           alt=""
+          ref={slide.element}
           className="h-full w-full object-contain"
           decoding="async"
           src={activeImageUrl}
@@ -712,11 +723,7 @@ function ContentImageGallery({
             <button
               aria-label={locale === "uk" ? "Попереднє фото" : "Previous photo"}
               className="absolute left-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-white/90 text-[#211529] shadow-sm transition hover:bg-white"
-              onClick={() =>
-                setActiveImageIndex((currentIndex) =>
-                  currentIndex === 0 ? imageUrls.length - 1 : currentIndex - 1,
-                )
-              }
+              onClick={() => changePhoto(-1)}
               type="button"
             >
               <ChevronLeft className="h-5 w-5" />
@@ -724,11 +731,7 @@ function ContentImageGallery({
             <button
               aria-label={locale === "uk" ? "Наступне фото" : "Next photo"}
               className="absolute right-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-white/90 text-[#211529] shadow-sm transition hover:bg-white"
-              onClick={() =>
-                setActiveImageIndex((currentIndex) =>
-                  currentIndex === imageUrls.length - 1 ? 0 : currentIndex + 1,
-                )
-              }
+              onClick={() => changePhoto(1)}
               type="button"
             >
               <ChevronRight className="h-5 w-5" />

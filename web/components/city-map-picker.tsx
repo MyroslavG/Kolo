@@ -4,6 +4,8 @@ import { ChevronDown, MapPin } from "lucide-react";
 import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { useState } from "react";
 
+import { RollingCount, useListMotion } from "@/components/ui/motion";
+
 import {
   Dialog,
   DialogContent,
@@ -28,6 +30,7 @@ const regions = [
 export function CityMapPicker({ cities, locale }: { cities: City[]; locale: Locale }) {
   const uk = locale === "uk";
   const [selected, setSelected] = useState<(typeof regions)[number] | null>(null);
+  const { list, measure } = useListMotion<HTMLElement>();
   const visibleCities = selected ? cities.filter((city) => selected.slugs.includes(city.slug)) : cities;
 
   return (
@@ -66,7 +69,10 @@ export function CityMapPicker({ cities, locale }: { cities: City[]; locale: Loca
                   aria-label={names}
                   title={names}
                   aria-pressed={active}
-                  onClick={() => setSelected(active ? null : region)}
+                  onClick={() => {
+                    measure();
+                    setSelected(active ? null : region);
+                  }}
                   className="group absolute grid h-9 w-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-[#211529]"
                   style={{ left: `${((region.x - 170) / 460) * 100}%`, top: `${((region.y - 26) / 380) * 100}%` }}
                 >
@@ -80,15 +86,15 @@ export function CityMapPicker({ cities, locale }: { cities: City[]; locale: Loca
         </div>
         <div className="flex min-h-8 items-center justify-between text-sm">
           <span aria-live="polite" className="text-muted-foreground">
-            {uk ? "Міста" : "Cities"} · {visibleCities.length}
+            {uk ? "Міста" : "Cities"} · <RollingCount value={visibleCities.length} />
           </span>
           {selected ? (
-            <button type="button" className="font-medium underline underline-offset-4" onClick={() => setSelected(null)}>
+            <button type="button" className="font-medium underline underline-offset-4" onClick={() => { measure(); setSelected(null); }}>
               {uk ? "Усі міста" : "All cities"}
             </button>
           ) : null}
         </div>
-        <nav className="grid grid-cols-2 gap-x-4 sm:grid-cols-3">
+        <nav ref={list} className="grid grid-cols-2 gap-x-4 sm:grid-cols-3">
           {visibleCities.map((city) => (
             <Link
               key={city.slug}

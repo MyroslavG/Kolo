@@ -1,3 +1,4 @@
+import { RollingCount } from "@/components/ui/motion";
 import type { Metadata } from "next";
 import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { CommunityDialog } from "@/components/community-dialog";
@@ -364,7 +365,7 @@ function FeedPostCard({
                   className="h-4 w-4"
                   fill={post.likedByCurrentUser ? "currentColor" : "none"}
                 />
-                {post.likedByCurrentUser ? labels.liked : labels.like} · {post.likeCount}
+                {post.likedByCurrentUser ? labels.liked : labels.like} · <RollingCount value={post.likeCount} />
               </Button>
             </form>
           ) : (
@@ -375,7 +376,7 @@ function FeedPostCard({
                 : "Sign in to like this post and leave a comment."}
               trigger={
                 <Button className="rounded-full" variant="outline" size="sm">
-                  <Heart aria-hidden /> {labels.like} · {post.likeCount}
+                  <Heart aria-hidden /> {labels.like} · <RollingCount value={post.likeCount} />
                 </Button>
               }
             >
@@ -390,7 +391,7 @@ function FeedPostCard({
           <Button variant="outline" className="rounded-full" size="sm" asChild>
             <Link href={getFeedThreadHref(post.id)}>
               <MessageCircle className="h-4 w-4" />
-              {labels.comments} · {post.commentCount}
+              {labels.comments} · <RollingCount value={post.commentCount} />
             </Link>
           </Button>
         </div>

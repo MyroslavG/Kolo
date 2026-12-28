@@ -8,6 +8,7 @@ import { parseBusinessKeywords, validateRequiredBusinessKeywords } from "@/lib/b
 import { submitBusinessRegistration } from "@/app/register/actions";
 import { BusinessKeywordInput } from "@/components/business-keyword-input";
 import { Button } from "@/components/ui/button";
+import { useDirectionalSlide } from "@/components/ui/motion";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -100,6 +101,7 @@ export function BusinessRegistrationForm({
   const uk = locale === "uk";
   const steps = uk ? ["Про бізнес", "Контакти", "Перегляд"] : ["Details", "Contacts", "Preview"];
   const [step, setStep] = useState(0);
+  const slide = useDirectionalSlide<HTMLFieldSetElement | HTMLDivElement>(step);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<Record<string, string>>({});
   const [logo, setLogo] = useState<File>();
@@ -119,6 +121,7 @@ export function BusinessRegistrationForm({
   function move(next: number) {
     setError("");
     moved.current = true;
+    slide.direction.current = next > step ? 1 : -1;
     setStep(next);
   }
   useEffect(() => {
@@ -208,7 +211,7 @@ export function BusinessRegistrationForm({
           : step === 1 ? (uk ? "Як з вами зв’язатися?" : "How can people reach you?")
           : (uk ? "Перевірте профіль" : "Review your profile")}
       </h2>
-      <fieldset hidden={step !== 0} disabled={isPending} className="min-w-0">
+      <fieldset ref={step === 0 ? (node) => { slide.element.current = node; } : null} hidden={step !== 0} disabled={isPending} className="min-w-0">
         <div className="grid min-w-0 gap-5">
           <div className="grid gap-2">
             <FieldLabel htmlFor="businessName" badge={labels.required}>
@@ -291,6 +294,7 @@ export function BusinessRegistrationForm({
               {labels.keywords}
             </FieldLabel>
             <BusinessKeywordInput
+              locale={locale}
               addLabel={labels.keywordsAdd}
               helper={labels.keywordsHelper}
               id="keywords"
@@ -301,7 +305,7 @@ export function BusinessRegistrationForm({
       </div>
 
       </fieldset>
-      <fieldset hidden={step !== 1} disabled={isPending} className="min-w-0">
+      <fieldset ref={step === 1 ? (node) => { slide.element.current = node; } : null} hidden={step !== 1} disabled={isPending} className="min-w-0">
         <p className="mb-5 text-sm leading-6 text-muted-foreground">{uk ? "Усі поля на цьому кроці необов’язкові. Контакти побачать користувачі, які увійшли в Kolo." : "All fields here are optional. Signed-in Kolo users can see the contacts you provide."}</p>
         <div className="grid min-w-0 gap-5">
           <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
@@ -371,7 +375,7 @@ export function BusinessRegistrationForm({
         </div>
       </fieldset>
       {step === 2 ? (
-        <div className="grid min-w-0 gap-5 [overflow-wrap:anywhere]">
+        <div ref={(node) => { slide.element.current = node; }} className="grid min-w-0 gap-5 [overflow-wrap:anywhere]">
           <div className="rounded-[1.5rem] bg-[#f1ebf6] p-5 text-[#211529] dark:bg-[#33243f] dark:text-white">
             <div className="flex items-center gap-3">
               {logo && logoUrl ? (
