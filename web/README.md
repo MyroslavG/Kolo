@@ -172,6 +172,20 @@ supabase/
   schema.sql                 Tables, triggers, RLS policies
 ```
 
+## Optional Gemini directory search
+
+Create a dedicated Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey)
+under the existing Google Cloud project `uaconnect-500018` (import it in AI Studio if needed).
+Use a billing-enabled project for real queries. Set `GEMINI_API_KEY` in `web/.env.local`
+and restart Next.js. For production, add the same variable in the Kolo Vercel project's
+Settings → Environment Variables, select Production, and redeploy. Never use a public
+prefix or commit a key.
+
+Search defaults to `gemini-3.1-flash-lite`. Remove any previous OpenAI model override
+from `KOLO_SEARCH_MODEL`, or set it to a compatible Gemini model. Leave `KOLO_SEARCH_AI`
+unset to enable AI with the key, or set it to `off` for directory-only search.
+Without credentials or on provider failure, Kolo uses its existing directory search.
+
 ## Vercel Deployment
 
 1. Push the repository to GitHub.
