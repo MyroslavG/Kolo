@@ -550,6 +550,7 @@ export function DashboardBusinessEditor({
                     {labels.keywords}
                   </FieldLabel>
                   <BusinessKeywordInput
+                    locale={locale}
                     addLabel={labels.keywordsAdd}
                     defaultValue={registration.keywords}
                     helper={labels.keywordsHelper}

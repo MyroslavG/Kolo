@@ -111,6 +111,7 @@ function KeywordCompletionRow({ business }: { business: KeywordCompletionBusines
           <form action={formAction} className="grid gap-5">
             <input name="businessId" type="hidden" value={business.businessId} />
             <BusinessKeywordInput
+              locale="uk"
               addLabel="Додати слово"
               defaultValue={business.keywords}
               helper="Наприклад: манікюр, нігті, педикюр"

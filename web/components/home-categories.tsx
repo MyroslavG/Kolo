@@ -4,7 +4,7 @@ import { ArrowUpRight, BriefcaseBusiness, CalendarDays, ChevronRight, House, Sho
 import {
   Dialog,
   DialogClose,
-  DialogContent,
+  TileDialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
@@ -94,7 +94,7 @@ export function HomeCategories({ categories, locale }: HomeCategoriesProps) {
                   <ArrowUpRight className="absolute right-4 top-4 size-5 opacity-70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 sm:right-5 sm:top-5 lg:right-6 lg:top-6" aria-hidden />
                 </button>
               </DialogTrigger>
-              <DialogContent className="max-h-[88dvh] grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-[1.75rem] border-0 bg-card p-0 shadow-2xl [&>button:last-child]:grid [&>button:last-child]:size-10 [&>button:last-child]:place-items-center [&>button:last-child]:rounded-full [&>button:last-child]:bg-white/10 [&>button:last-child]:text-white [&>button:last-child]:opacity-100">
+              <TileDialogContent className="max-h-[88dvh] grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-[1.75rem] border-0 bg-card p-0 shadow-2xl [&>button:last-child]:grid [&>button:last-child]:size-10 [&>button:last-child]:place-items-center [&>button:last-child]:rounded-full [&>button:last-child]:bg-white/10 [&>button:last-child]:text-white [&>button:last-child]:opacity-100">
                 <DialogTitle className="bg-[#211529] py-5 pl-5 pr-16 text-2xl font-extrabold leading-tight tracking-tight text-white">{topic[locale]}</DialogTitle>
                 <DialogDescription className="px-5 pt-4 text-sm font-medium">
                   {uk ? "Що ви шукаєте?" : "What are you looking for?"}
@@ -124,7 +124,7 @@ export function HomeCategories({ categories, locale }: HomeCategoriesProps) {
                     </DialogClose>
                   ) : null}
                 </div>
-              </DialogContent>
+              </TileDialogContent>
             </Dialog>
           );
         })}

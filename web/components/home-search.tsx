@@ -25,6 +25,24 @@ export function HomeSearch({ locale }: { locale: Locale }) {
     return () => observer.disconnect();
   }, []);
 
+  function attract(event: React.PointerEvent<HTMLButtonElement>) {
+    const button = event.currentTarget;
+    if (event.pointerType !== "mouse" || !window.matchMedia(
+      "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
+    ).matches) return;
+
+    // Move the face, leaving the actual hit area in place.
+    const rect = button.getBoundingClientRect();
+    const x = event.clientX - rect.left - rect.width / 2;
+    const y = event.clientY - rect.top - rect.height / 2;
+    const weight = Math.min(0.09, 6 / Math.max(Math.hypot(x, y), 1));
+    button.style.setProperty("--pull", [x * weight + "px", y * weight + "px"].join(" "));
+  }
+
+  function resetPull(event: React.SyntheticEvent<HTMLButtonElement>) {
+    event.currentTarget.style.removeProperty("--pull");
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = input.current?.value.trim();
@@ -73,10 +91,16 @@ export function HomeSearch({ locale }: { locale: Locale }) {
         <button
           type="submit"
           aria-label={labels.searchAction}
-          className="inline-flex size-[3.25rem] shrink-0 items-center justify-center gap-2 rounded-full bg-[#ffd54d] px-3 font-extrabold tracking-tight transition hover:bg-[#ffe389] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#211529] sm:h-12 sm:w-auto sm:px-6"
+          className="search-submit relative shrink-0 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#211529]"
+          onPointerMove={attract}
+          onPointerLeave={resetPull}
+          onPointerCancel={resetPull}
+          onBlur={resetPull}
         >
-          <span className="hidden sm:inline">{labels.searchAction}</span>
-          <ArrowRight aria-hidden className="size-6 sm:size-5" />
+          <span className="pointer-events-none flex size-[3.25rem] items-center justify-center gap-2 rounded-full bg-[#ffd54d] px-3 font-extrabold tracking-tight sm:h-12 sm:w-auto sm:px-6">
+            <span className="hidden sm:inline">{labels.searchAction}</span>
+            <ArrowRight aria-hidden className="size-6 sm:size-5" />
+          </span>
         </button>
       </form>
       {empty ? <p id="search-error" role="alert" className="mt-3 text-sm text-[#ffd54d]">{labels.emptyQuery}</p> : null}

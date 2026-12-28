@@ -1,7 +1,9 @@
 "use client";
 
-import { type KeyboardEvent, useMemo, useState } from "react";
-import { X } from "lucide-react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Undo2, X } from "lucide-react";
+
+import { RollingCount, useListMotion } from "@/components/ui/motion";
 
 import {
   BUSINESS_KEYWORD_MAX_COUNT,
@@ -12,6 +14,7 @@ import {
 
 type BusinessKeywordInputProps = {
   addLabel: string;
+  locale: "uk" | "en";
   defaultValue?: string | null;
   helper: string;
   id: string;
@@ -21,22 +24,24 @@ type BusinessKeywordInputProps = {
 
 export function BusinessKeywordInput({
   addLabel,
+  locale,
   defaultValue,
   helper,
   id,
   name,
   placeholder,
 }: BusinessKeywordInputProps) {
-  const [keywords, setKeywords] = useState(() =>
+  const [ordered, setOrdered] = useState(() =>
     parseBusinessKeywords(defaultValue),
   );
+  const { list, measure } = useListMotion<HTMLDivElement>();
+  const [removed, setRemoved] = useState<string[]>([]);
+  const keywords = ordered.filter((keyword) => !removed.includes(keyword));
   const [draft, setDraft] = useState("");
-  const submittedValue = useMemo(
-    () => formatBusinessKeywords([...keywords, ...parseBusinessKeywords(draft)]),
-    [draft, keywords],
-  );
+  const submittedValue = formatBusinessKeywords([...keywords, ...parseBusinessKeywords(draft)]);
 
   function addDraft() {
+    if (!draft.trim()) return;
     const nextKeywords = [
       ...keywords,
       ...parseBusinessKeywords(draft).filter(
@@ -44,14 +49,23 @@ export function BusinessKeywordInput({
       ),
     ].slice(0, BUSINESS_KEYWORD_MAX_COUNT);
 
-    setKeywords(nextKeywords);
+    measure();
+    // Keep pending removals in their original positions, even if another
+    // keyword is removed or added before the six seconds are up.
+    setOrdered([...ordered, ...nextKeywords.filter((word) => !ordered.includes(word))]);
+    setRemoved((pending) => pending.filter((word) => !nextKeywords.includes(word)));
     setDraft("");
   }
 
   function removeKeyword(keyword: string) {
-    setKeywords((currentKeywords) =>
-      currentKeywords.filter((candidate) => candidate !== keyword),
-    );
+    measure();
+    setRemoved((pending) => [...pending, keyword]);
+  }
+
+  function finishRemoval(keyword: string, restore: boolean) {
+    measure();
+    if (!restore) setOrdered((all) => all.filter((item) => item !== keyword));
+    setRemoved((pending) => pending.filter((item) => item !== keyword));
   }
 
   function handleDraftKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -67,7 +81,7 @@ export function BusinessKeywordInput({
     <div className="grid gap-2">
       <input name={name} type="hidden" value={submittedValue} />
       <div className="min-h-11 rounded-xl border border-input bg-background/85 px-3 py-2 shadow-sm transition focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-ring/25">
-        <div className="flex flex-wrap gap-2">
+        <div ref={list} className="flex flex-wrap gap-2">
           {keywords.map((keyword) => (
             <span
               className="inline-flex max-w-full items-center gap-1.5 rounded-full [overflow-wrap:anywhere] border bg-muted px-3 py-1 text-xs font-bold text-foreground"
@@ -75,7 +89,7 @@ export function BusinessKeywordInput({
             >
               {keyword}
               <button
-                aria-label={`Remove ${keyword}`}
+                aria-label={(locale === "uk" ? "Вилучити " : "Remove ") + keyword}
                 className="rounded-full text-muted-foreground transition hover:text-foreground"
                 onClick={() => removeKeyword(keyword)}
                 type="button"
@@ -100,9 +114,20 @@ export function BusinessKeywordInput({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted-foreground">
         <span>{BUSINESS_KEYWORD_MIN_COUNT}–{BUSINESS_KEYWORD_MAX_COUNT} · {helper}</span>
         <span>
-          {parseBusinessKeywords(submittedValue).length}/
+          <RollingCount value={parseBusinessKeywords(submittedValue).length} />/
           {BUSINESS_KEYWORD_MAX_COUNT}
         </span>
+      </div>
+      <div aria-live="polite" className="flex flex-wrap gap-2 empty:hidden">
+        {removed.map((word) => (
+          <UndoKeyword
+            key={word}
+            word={word}
+            locale={locale}
+            canRestore={parseBusinessKeywords(submittedValue).length < BUSINESS_KEYWORD_MAX_COUNT}
+            finish={finishRemoval}
+          />
+        ))}
       </div>
       {draft.trim() ? (
         <button
@@ -115,5 +140,35 @@ export function BusinessKeywordInput({
       ) : null}
 
     </div>
+  );
+}
+
+function UndoKeyword({
+  word, locale, canRestore, finish,
+}: {
+  word: string;
+  locale: "uk" | "en";
+  canRestore: boolean;
+  finish: (word: string, restore: boolean) => void;
+}) {
+  // Unrelated input edits must not restart the undo window.
+  const done = useRef(finish);
+  useEffect(() => { done.current = finish; }, [finish]);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => done.current(word, false), 6000);
+    return () => window.clearTimeout(timeout);
+  }, [word]);
+
+  return (
+    <button
+      type="button"
+      disabled={!canRestore}
+      onClick={() => finish(word, true)}
+      className="keyword-undo inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+    >
+      <Undo2 aria-hidden className="size-3.5 shrink-0" />
+      {locale === "uk" ? "Скасувати" : "Undo"}
+      <span className="truncate">«{word}»</span>
+    </button>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useId, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   ChevronDown,
@@ -65,6 +65,7 @@ export function SearchPanel({
   const [categorySlug, setCategorySlug] = useState(defaultCategory ?? "all");
   const [localOnly, setLocalOnly] = useState(defaultLocalOnly);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const filterId = useId();
   const [areFiltersOpen, setAreFiltersOpen] = useState(true);
   const hasFilters = Boolean(
     location.trim() || categorySlug !== "all" || localOnly,
@@ -241,13 +242,14 @@ export function SearchPanel({
               type="button"
               className="flex h-10 items-center gap-2 rounded-full text-sm font-bold"
               aria-expanded={areFiltersOpen}
+              aria-controls={filterId}
               onClick={() => setAreFiltersOpen((open) => !open)}
             >
               <SlidersHorizontal aria-hidden className="h-4 w-4" />
               {filtersLabel}
               <ChevronDown
                 aria-hidden
-                className={areFiltersOpen ? "h-4 w-4 rotate-180" : "h-4 w-4"}
+                className={"h-4 w-4 motion-safe:transition-transform motion-safe:duration-200" + (areFiltersOpen ? " rotate-180" : "")}
               />
             </button>
             {hasFilters ? (
@@ -260,64 +262,66 @@ export function SearchPanel({
               </button>
             ) : null}
           </div>
-          {areFiltersOpen ? (
-            <div className="mt-1 grid min-w-0 items-start gap-2 sm:grid-cols-2">
-              <LocationField
-                inline
-                cities={cities}
-                value={location}
-                onValueChange={setLocation}
-                onCitySlugChange={setCitySlug}
-                labels={{
-                  label: uk ? "Де шукати" : "Where",
-                  placeholder: uk
-                    ? "Місто, район, індекс"
-                    : "City, area, postal code",
-                  useCurrent: labels.search.useCurrentLocation,
-                  locating: labels.search.locating,
-                  unavailable: labels.search.locationUnavailable,
-                  denied: labels.search.locationDenied,
-                  currentLocation: labels.search.currentLocation,
-                  closestCity: labels.search.closestCity,
-                  citySuggestion: labels.search.citySuggestion,
-                  nearbySuggestion: labels.search.nearbySuggestion,
-                }}
-                onCoordinatesChange={setLocationCoordinates}
-                autoDetect={!defaultCity && !defaultLocation}
-              />
-              <div data-search-field className="grid min-w-0 grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-x-3 rounded-2xl border border-foreground/10 bg-muted/50 px-3 py-2 focus-within:border-[#705282] dark:focus-within:border-[#ffd54d]">
-                <Tags
-                  aria-hidden
-                  className="row-span-2 mt-3 h-5 w-5 self-start text-[#563963] dark:text-[#ffd54d]"
-                />
-                <span className="self-start text-xs font-semibold text-muted-foreground">
-                  {labels.common.category}
-                </span>
-                <CategoryCombobox
+          <div id={filterId} className="search-filters" data-expanded={areFiltersOpen} inert={!areFiltersOpen}>
+            <div className="min-h-0">
+              <div className="mt-1 grid min-w-0 items-start gap-2 sm:grid-cols-2">
+                <LocationField
                   inline
-                  categories={categories}
-                  value={categorySlug}
-                  onValueChange={setCategorySlug}
-                  allLabel={labels.search.allCategories}
-                  ariaLabel={labels.search.selectCategory}
-                  searchPlaceholder={labels.search.categorySearchPlaceholder}
-                  emptyLabel={labels.search.categoryNoResults}
-                  className="col-start-2 row-start-2 min-w-0"
-                  triggerClassName="h-7 text-base font-semibold tracking-tight"
+                  cities={cities}
+                  value={location}
+                  onValueChange={setLocation}
+                  onCitySlugChange={setCitySlug}
+                  labels={{
+                    label: uk ? "Де шукати" : "Where",
+                    placeholder: uk
+                      ? "Місто, район, індекс"
+                      : "City, area, postal code",
+                    useCurrent: labels.search.useCurrentLocation,
+                    locating: labels.search.locating,
+                    unavailable: labels.search.locationUnavailable,
+                    denied: labels.search.locationDenied,
+                    currentLocation: labels.search.currentLocation,
+                    closestCity: labels.search.closestCity,
+                    citySuggestion: labels.search.citySuggestion,
+                    nearbySuggestion: labels.search.nearbySuggestion,
+                  }}
+                  onCoordinatesChange={setLocationCoordinates}
+                  autoDetect={!defaultCity && !defaultLocation}
                 />
+                <div data-search-field className="grid min-w-0 grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-x-3 rounded-2xl border border-foreground/10 bg-muted/50 px-3 py-2 focus-within:border-[#705282] dark:focus-within:border-[#ffd54d]">
+                  <Tags
+                    aria-hidden
+                    className="row-span-2 mt-3 h-5 w-5 self-start text-[#563963] dark:text-[#ffd54d]"
+                  />
+                  <span className="self-start text-xs font-semibold text-muted-foreground">
+                    {labels.common.category}
+                  </span>
+                  <CategoryCombobox
+                    inline
+                    categories={categories}
+                    value={categorySlug}
+                    onValueChange={setCategorySlug}
+                    allLabel={labels.search.allCategories}
+                    ariaLabel={labels.search.selectCategory}
+                    searchPlaceholder={labels.search.categorySearchPlaceholder}
+                    emptyLabel={labels.search.categoryNoResults}
+                    className="col-start-2 row-start-2 min-w-0"
+                    triggerClassName="h-7 text-base font-semibold tracking-tight"
+                  />
+                </div>
+                <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-1 text-sm font-semibold sm:col-span-2">
+                  {labels.search.localOnly}
+                  <input
+                    className="h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-foreground/25 p-1 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:bg-[#563963] checked:before:translate-x-5 focus-visible:outline-2 focus-visible:outline-offset-2 dark:checked:bg-[#ffd54d] dark:checked:before:bg-[#211529]"
+                    type="checkbox"
+                    role="switch"
+                    checked={localOnly}
+                    onChange={(event) => setLocalOnly(event.target.checked)}
+                  />
+                </label>
               </div>
-              <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-1 text-sm font-semibold sm:col-span-2">
-                {labels.search.localOnly}
-                <input
-                  className="h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-foreground/25 p-1 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:bg-[#563963] checked:before:translate-x-5 focus-visible:outline-2 focus-visible:outline-offset-2 dark:checked:bg-[#ffd54d] dark:checked:before:bg-[#211529]"
-                  type="checkbox"
-                  role="switch"
-                  checked={localOnly}
-                  onChange={(event) => setLocalOnly(event.target.checked)}
-                />
-              </label>
             </div>
-          ) : null}
+          </div>
         </div>
       </div>
       <div className="px-4 pb-4 sm:px-5 sm:pb-5">

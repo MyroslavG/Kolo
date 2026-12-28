@@ -50,6 +50,25 @@ const DialogContent = React.forwardRef<
 ));
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
+// Radix connects the trigger and its portal through aria-controls, including
+// when the user opens a category from the keyboard.
+function TileDialogContent(props: React.ComponentPropsWithoutRef<typeof DialogContent>) {
+  const measure = React.useCallback((panel: HTMLDivElement | null) => {
+    if (!panel || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const source = document.querySelector<HTMLElement>('[aria-controls="' + CSS.escape(panel.id) + '"]');
+    if (!source || !panel.offsetWidth || !panel.offsetHeight) return;
+    const tile = source.getBoundingClientRect();
+    if (!tile.width || !tile.height) return;
+    const x = tile.left + tile.width / 2 - panel.offsetLeft;
+    const y = tile.top + tile.height / 2 - panel.offsetTop;
+    panel.style.setProperty("--tile-offset", x + "px " + y + "px");
+    panel.style.setProperty("--tile-width", String(tile.width / panel.offsetWidth));
+    panel.style.setProperty("--tile-height", String(tile.height / panel.offsetHeight));
+  }, []);
+
+  return <DialogContent ref={measure} data-tile-dialog="" {...props} />;
+}
+
 const DialogHeader = ({
   className,
   ...props
@@ -106,6 +125,7 @@ export {
   DialogTrigger,
   DialogClose,
   DialogContent,
+  TileDialogContent,
   DialogHeader,
   DialogFooter,
   DialogTitle,
