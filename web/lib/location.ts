@@ -324,6 +324,26 @@ function matchesName(input: string, name: string) {
   );
 }
 
+// Avoid assigning a distant directory hub to somebody in an unlisted town.
+export function nearbyCityLabel(cities: City[], point: Coordinates) {
+  if (!Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)) return "";
+  const city = getNearestCity(cities, point);
+  let distance = city ? getDistanceInKm(city.coordinates, point) : Infinity;
+  let label = city?.name ?? "";
+  for (const area of knownLocations) {
+    const km = getDistanceInKm(area.coordinates, point);
+    if (km < distance) {
+      distance = km;
+      label = area.label;
+    }
+  }
+  return distance <= 25 ? label : "";
+}
+
+export function isLocationPlaceholder(text: string) {
+  return /^(?:my location|current location|my current location|near me|моя локація|мое местоположение|моє місцезнаходження|моє розташування|поруч зі мною|моя геолокація)$/iu.test(text.trim());
+}
+
 export function getNearestCity(cities: City[], coordinates: Coordinates) {
   return cities.reduce<City | undefined>((nearestCity, city) => {
     if (!nearestCity) {

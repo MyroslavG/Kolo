@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import {
   type Coordinates,
   getNearestCity,
+  nearbyCityLabel,
   getLocationSuggestions,
   manualLocationSuggestions,
   resolveCityFromLocationInput,
@@ -139,7 +140,7 @@ export function LocationField({
 
         if (nearestCity) {
           onCitySlugChange(nearestCity.slug);
-          onValueChange(labels.currentLocation);
+          onValueChange(nearbyCityLabel(cities, coordinates) || labels.currentLocation);
           onCoordinatesChange?.(coordinates);
           setStatus(labels.closestCity(nearestCity.name));
         }

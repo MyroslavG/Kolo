@@ -4,6 +4,7 @@ import { type ReactNode, useId, useState, useTransition } from "react";
 import { ArrowUpRight, ChevronDown, LoaderCircle, MessageCircle, Search } from "lucide-react";
 import Link from "next/link";
 
+import { isLocationPlaceholder } from "@/lib/location";
 import { Button } from "@/components/ui/button";
 import type { GoogleAnswer } from "@/lib/google-directory";
 import type { Locale } from "@/lib/i18n";
@@ -29,7 +30,7 @@ export function GoogleFallback({ locale, moreOptions, prompt, query, city, searc
   const showDraft = answer && answer.status !== "found";
 
   function search() {
-    if (pending || !place) return;
+    if (pending || !place || isLocationPlaceholder(place)) return;
     start(async () => {
       try {
         setAnswer(await searchAction(place));
@@ -64,7 +65,7 @@ export function GoogleFallback({ locale, moreOptions, prompt, query, city, searc
                 onChange={event => { setAnswer(undefined); setLocation(event.target.value); }}
               />
             )}
-            <Button type="submit" variant="brand" className="h-11 min-w-0 max-w-full rounded-full px-4" disabled={pending || !place}>
+            <Button type="submit" variant="brand" className="h-11 min-w-0 max-w-full rounded-full px-4" disabled={pending || !place || isLocationPlaceholder(place)}>
               {pending ? <LoaderCircle className="animate-spin" aria-hidden /> : <Search aria-hidden />}
               {pending ? <span className="min-w-0 truncate">{uk ? "Шукаємо…" : "Searching…"} {prompt}</span>
                 : retry ? uk ? "Спробувати ще раз" : "Try again" : uk ? "Шукати в Google" : "Search Google"}
@@ -85,7 +86,7 @@ export function GoogleFallback({ locale, moreOptions, prompt, query, city, searc
         )}
         {(answer?.status === "found" || answer?.status === "empty") && (
           <section className="pt-1">
-            <h2 className="text-xl font-extrabold tracking-tight">{uk ? "Результати з Google" : "Results from Google"}</h2>
+            <h2 className="text-xl font-extrabold tracking-tight">{uk ? "Результати з Google" : "Results from Google"} · {place}</h2>
             {answer.status === "found" ? (
               <>
                 <p className="mt-1 text-sm text-muted-foreground">{uk ? "Відповідь Gemini за відкритими джерелами. Уточніть наявність напряму."
@@ -93,7 +94,7 @@ export function GoogleFallback({ locale, moreOptions, prompt, query, city, searc
                 <ul className="mt-3 divide-y">
                   {answer.results.map(({ text, sources }, i) => (
                     <li key={i} className="py-3 text-sm leading-relaxed [overflow-wrap:anywhere]">
-                      <p>{text}</p>
+                      <p>{text.split(/\s*\|\s*/).join(" · ")}</p>
                       <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
                         {sources.map(({ href, label }) => (
                           <a key={href} href={href} target="_blank" rel="noopener noreferrer"
@@ -131,6 +132,12 @@ export function GoogleFallback({ locale, moreOptions, prompt, query, city, searc
             {uk ? "Відкрити чернетку у стрічці" : "Open draft in Feed"}
           </Link>
         </Button>
+      )}
+      {answer && answer.status !== "found" && place && !isLocationPlaceholder(place) && (
+        <a target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-bold underline underline-offset-4"
+          href={`https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: [query, place, "Canada"].join(", ") })}`}>
+          {uk ? "Шукати на карті" : "Search on Maps"} · {place}<ArrowUpRight className="size-4" aria-hidden />
+        </a>
       )}
       {answer && !retry && options}
     </div>

@@ -1,3 +1,6 @@
+import { DiscoveryLocation } from "@/components/discovery-location";
+import { generalDiscovery, outingDates } from "@/lib/local-discovery";
+import { isLocationPlaceholder, nearbyCityLabel } from "@/lib/location";
 import { GoogleFallback, SearchOptions } from "@/components/google-fallback";
 import { redact } from "@/lib/directory-ai";
 import { searchGoogle } from "@/lib/google-directory";
@@ -119,22 +122,40 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const params = searchParams ? await searchParams : {};
   const input = typeof params.q === "string" ? params.q.trim().slice(0, 500) : "";
   const hasExplicitPlace = Boolean(params.city || params.near || (params.lat && params.lng));
-  const request = await prepareDirectoryRequest(input, locale, hasExplicitPlace);
+  const request = await prepareDirectoryRequest(input, locale, hasExplicitPlace, params.city);
   const resolvedSearchParams = { ...params, ...request.location };
   const query = request.query || undefined;
   const citySlug = resolvedSearchParams.city;
   const categorySlug = resolvedSearchParams.category;
-  const near = resolvedSearchParams.near?.trim();
+  const rawNear = resolvedSearchParams.near?.trim() ?? "";
   const latitude = Number(resolvedSearchParams.lat);
   const longitude = Number(resolvedSearchParams.lng);
-  const radiusInKm = Number(resolvedSearchParams.radius) || 75;
-  const localOnly = resolvedSearchParams.localOnly === "1";
+  const coordinates = resolvedSearchParams.lat?.trim() && resolvedSearchParams.lng?.trim() &&
+    Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
+      ? { latitude, longitude } : undefined;
+  const city = citySlug ? getCity(citySlug) : undefined;
+  const kind = request.kind;
+  const discovery = kind && (request.intent?.visit || generalDiscovery(query ?? "", kind)) ? kind : undefined;
+  const inferredCity = coordinates ? nearbyCityLabel(cities, coordinates) : "";
+  const near = (isLocationPlaceholder(rawNear) ? inferredCity : rawNear || inferredCity) || undefined;
+  // locationReady also marks a skipped or denied lookup. It does not
+  // establish a location for a request that requires a real destination.
+  if (kind && !city && !(near && coordinates)) {
+    return (
+      <DiscoveryLocation
+        key={input}
+        cities={localizeCities(cities, locale)}
+        locale={locale}
+        query={input}
+        category={categorySlug}
+        kind={kind}
+      />
+    );
+  }
+  const radiusInKm = kind ? 15 : Number(resolvedSearchParams.radius) || 75;
+  const localOnly = Boolean(kind) || resolvedSearchParams.localOnly === "1";
   const locationReady = resolvedSearchParams.locationReady === "1" || Boolean(request.unknownPlace) || request.needsClarification;
   const shouldOpenSearch = resolvedSearchParams.openSearch === "1";
-  const coordinates =
-    Number.isFinite(latitude) && Number.isFinite(longitude)
-      ? { latitude, longitude }
-      : undefined;
   const shouldShowDiscovery =
     !query &&
     !citySlug &&
@@ -148,7 +169,6 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const hasSearchIntent = !request.needsClarification && Boolean(
     query?.trim() || citySlug || categorySlug || near || coordinates || localOnly,
   );
-  const city = citySlug ? getCity(citySlug) : undefined;
   const category = categorySlug ? getCategory(categorySlug) : undefined;
   const user = await getCurrentUser();
   const canViewContacts = Boolean(user);
@@ -200,14 +220,22 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const savedSearchCity = city?.name ?? near ?? "";
   const googleEnabled = Boolean(process.env.GEMINI_API_KEY?.trim()) && process.env.KOLO_SEARCH_AI !== "off";
   const googleQuery = redact(query?.trim() || localizedCategory?.name || "").slice(0, 120);
-  const googleCity = redact(localizedCity?.name || near || request.unknownPlace || "").slice(0, 80);
+  const googleCity = redact(city?.name || near || request.unknownPlace || "").slice(0, 80);
+  const eventsCity = city ?? cities.find(option => option.name === near);
+  const dates = discovery && (request.intent?.visit?.dates ?? outingDates(query ?? "", eventsCity?.slug ?? "", Date.now()));
+  const formatDay = (day: string) => new Intl.DateTimeFormat(locale === "uk" ? "uk-UA" : "en-CA", {
+    timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
+  }).format(new Date(day));
+  const periodLabel = dates && (dates.from === dates.through
+    ? formatDay(dates.from)
+    : `${formatDay(dates.from)} – ${formatDay(dates.through)}`);
 
   // Next encrypts the search terms captured here. Only the optional city field is editable.
   async function searchOutsideKolo(cityInput: string) {
     "use server";
     const place = googleCity || (typeof cityInput === "string" ? redact(cityInput.slice(0, 80)) : "");
-    if (!place || !/^[\p{L}\p{M} .’',-]+$/u.test(place)) return { status: "error" } as const;
-    return searchGoogle(googleQuery, place, locale);
+    if (!place || isLocationPlaceholder(place) || !/^[\p{L}\p{M} .’',-]+$/u.test(place)) return { status: "error" } as const;
+    return searchGoogle(googleQuery, place, locale, kind, dates);
   }
 
   const canSaveSearch = !request.needsClarification && Boolean(
@@ -231,6 +259,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const resultsTask = request.needsClarification || shouldAutoDetectLocation || shouldShowDiscovery
     ? { businesses: [], suggestions: [] }
     : searchDirectory({
+        discovery,
         intent: request.intent,
         placeLabel: near,
         query,
@@ -406,6 +435,34 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         </div>
       </section>
 
+      {kind && (
+        <div className="container flex flex-wrap items-center gap-x-5 gap-y-1 pt-4 text-sm">
+          {discovery && (
+            <p className="text-muted-foreground">
+              {periodLabel && <strong className="mr-2 text-foreground">{periodLabel}</strong>}
+              {locale === "uk" ? "Перевірте години роботи та розклад перед візитом." : "Check opening hours and event times before visiting."}
+            </p>
+          )}
+          {discovery && googleCity && localizedResults.length > 0 && (
+            <a className="inline-flex min-h-10 items-center gap-1 font-bold hover:underline"
+              href={`https://www.google.com/maps/search/?${new URLSearchParams({
+                api: "1",
+                query: [googleQuery, googleCity, "Canada"].join(", "),
+              })}`} target="_blank" rel="noopener noreferrer">
+              {locale === "uk" ? "Більше місць на карті" : "More places on Maps"} <ArrowUpRight aria-hidden className="size-4" />
+            </a>
+          )}
+          {kind === "outing" && eventsCity && (
+            <Link className="inline-flex min-h-10 items-center gap-1 font-bold hover:underline" href={`/events?city=${eventsCity.slug}`}>
+              {locale === "uk" ? "Усі події в місті" : "All local events"} <ArrowUpRight aria-hidden className="size-4" />
+            </Link>
+          )}
+          <Link href={`/search?${new URLSearchParams({ q: query || input, ...(categorySlug ? { category: categorySlug } : {}) })}`}
+            className="inline-flex min-h-10 items-center font-bold underline underline-offset-4">
+            {locale === "uk" ? "Змінити місто" : "Change city"}
+          </Link>
+        </div>
+      )}
       {request.unknownPlace ? (
         <p role="status" className="container pt-4 text-sm font-bold">
           {locale === "uk"
@@ -494,10 +551,16 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               {placesToAsk.length ? (
                 <section aria-labelledby="places-to-ask">
                   <h2 id="places-to-ask" className="text-xl font-extrabold tracking-tight">
-                    {locale === "uk" ? "У кого можна запитати" : "Places worth asking"}
+                    {dates
+                      ? locale === "uk" ? "Де уточнити плани на ці дати" : "Places to ask about these dates"
+                      : locale === "uk" ? "У кого можна запитати" : "Places worth asking"}
                   </h2>
                   <p className="mt-1 text-sm leading-5 text-muted-foreground">
-                    {locale === "uk" ? "Точного збігу немає. Уточніть деталі напряму." : "No exact match. Contact these businesses to check."}
+                    {dates
+                      ? locale === "uk"
+                        ? "На ці дати в Kolo немає підтверджених подій. Запитайте заклади про програму й вільні місця."
+                        : "Kolo has no confirmed events for these dates. Ask these venues about their plans and availability."
+                      : locale === "uk" ? "Точного збігу немає. Уточніть деталі напряму." : "No exact match. Contact these businesses to check."}
                   </p>
                   <div className="mt-4 divide-y border-y">
                     {placesToAsk.map((business) => (
@@ -523,9 +586,17 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 </section>
               ) : (
                 <>
-                  <h2 className="text-xl font-extrabold tracking-tight">{labels.noResults as string}</h2>
+                  <h2 className="text-xl font-extrabold tracking-tight">{dates
+                    ? locale === "uk" ? "Поки немає підтверджених подій на ці дати" : "No confirmed events for these dates yet"
+                    : discovery
+                    ? locale === "uk" ? "Поки не знайшли місць поблизу" : "No places nearby on Kolo yet"
+                    : labels.noResults as string}</h2>
                   <p className="mt-1 text-sm leading-5 text-muted-foreground">
-                    {request.needsClarification
+                    {discovery && googleEnabled
+                      ? locale === "uk"
+                        ? "Спробуйте Google для цього міста або запитайте у спільноти."
+                        : "Search Google in this city or ask the community."
+                      : request.needsClarification
                       ? locale === "uk"
                         ? "Опишіть, що шукаєте. Наприклад, «хто полагодить ноутбук в Оттаві?»"
                         : "Describe what you’re looking for. For example, “Who can fix a laptop in Ottawa?”"

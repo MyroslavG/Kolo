@@ -1,3 +1,4 @@
+import { discoveryReason, outingDates, type LocalDiscovery } from "@/lib/local-discovery";
 import { categories, cities } from "@/lib/data";
 import {
   getDistanceInKm,
@@ -113,6 +114,7 @@ export async function searchDirectoryBusinesses(options: SearchDirectoryBusiness
 }
 
 export async function searchDirectory({
+  discovery,
   intent,
   placeLabel,
   query,
@@ -122,10 +124,10 @@ export async function searchDirectory({
   localOnly = false,
   radiusInKm = 75,
   currentUserId,
-}: SearchDirectoryBusinessesOptions & { intent?: DirectoryIntent | null; placeLabel?: string }) {
-  const hasContentSearch = Boolean(query?.trim());
-  const searchIntent = await getSearchIntentWithQueryRules(query);
-  if (intent) {
+}: SearchDirectoryBusinessesOptions & { discovery?: LocalDiscovery; intent?: DirectoryIntent | null; placeLabel?: string }) {
+  const hasContentSearch = Boolean(discovery || query?.trim());
+  const searchIntent = await getSearchIntentWithQueryRules(discovery ? undefined : query);
+  if (intent && !discovery) {
     searchIntent.expandedTerms = [...new Set([...searchIntent.expandedTerms, ...intent.focus, intent.need, ...intent.terms])];
     searchIntent.inferredCategorySlugs = [...new Set([...searchIntent.inferredCategorySlugs, ...intent.categories])];
   }
@@ -168,6 +170,65 @@ export async function searchDirectory({
 
     return !localOnly && business.servesAllCanada ? [{ ...business, nationwideFallback: true }] : [];
   });
+  if (discovery) {
+    const now = Date.now();
+    const ranges = new Map<string, ReturnType<typeof outingDates>>();
+    const candidates = rankBusinesses(filteredBusinesses, { citySlug, categorySlug });
+    const matches: Business[] = [];
+    const suggestions: Business[] = [];
+    const keywordVenues: Business[] = [];
+    const upcoming = new Map<string, string>();
+    const relevance = intent?.visit ? listingQuery(query ?? "", intent) : null;
+    const ranked = candidates.flatMap(business => {
+      if (!ranges.has(business.citySlug)) {
+        ranges.set(business.citySlug, intent?.visit?.dates ?? outingDates(query ?? "", business.citySlug, now));
+      }
+      const dates = ranges.get(business.citySlug);
+      const reason = discoveryReason(business, discovery, now, dates);
+      if (dates && reason) upcoming.set(business.id, reason);
+      const venue = reason || discoveryReason({ ...business, contentItems: [] }, discovery, now);
+      if (venue) {
+        const card = stripListingSignals(business);
+        card.searchMatch = { reason: "description", score: 0, evidence: redact(venue).slice(0, 180) };
+        if (reason) keywordVenues.push(card);
+        else if (suggestions.length < 3 &&
+            (business.ownerId || business.phone || business.website || business.instagram)) suggestions.push(card);
+      }
+      if (!relevance || !intent || business.nationwideFallback) return [];
+      // Retrieve by the activity inferred from the situation. This lets a studio,
+      // bookshop or unusual host compete without a hand-written venue rule.
+      const facts = listingFacts(business).map(normalizeLocationInput);
+      const item = facts.some(fact => containsTerm(fact, relevance.focus));
+      const topic = facts.some(fact => containsTerm(fact, relevance.terms) || supportsProvider(fact, relevance.providers));
+      const category = intent.categories.includes(business.categorySlug);
+      if (!venue && !item && !topic && !category) return [];
+      const score = (dates && reason ? 12 : 0) + (item ? 6 : 0) + (topic ? 4 : 0) + (venue ? 2 : 0) + Number(category);
+      return [{ business, score }];
+    });
+
+    if (!intent?.visit || !relevance) {
+      return { businesses: keywordVenues, suggestions: keywordVenues.length ? [] : suggestions };
+    }
+    const shortlist = ranked.sort((a, b) => b.score - a.score).slice(0, 30).map(row => row.business);
+    const selected = await selectListings(query ?? "", shortlist, relevance, true, {
+      ...intent.visit,
+      dates: intent.visit.dates ?? outingDates(query ?? "", shortlist[0]?.citySlug ?? "", now),
+    }, upcoming);
+    if (selected === null) {
+      // Keep specific requests out of a general venue list on provider failure.
+      const fallback = intent.visit.preference ? [] : keywordVenues;
+      return { businesses: fallback, suggestions: fallback.length || intent.visit.preference ? [] : suggestions };
+    }
+    const leads: Business[] = [];
+    for (const { business, evidence, kind } of selected) {
+      const card = stripListingSignals(business);
+      const scheduled = upcoming.get(business.id);
+      card.searchMatch = { reason: "description", score: 0, evidence: scheduled && kind === "direct"
+        ? redact(scheduled).slice(0, 180) : evidence };
+      (kind === "direct" ? matches : leads).push(card);
+    }
+    return { businesses: matches, suggestions: leads };
+  }
   if (!searchIntent.normalizedQuery) {
     return {
       businesses: rankBusinesses(filteredBusinesses, { citySlug, categorySlug }).map(stripListingSignals),

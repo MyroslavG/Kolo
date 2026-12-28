@@ -1,5 +1,6 @@
 import "server-only";
 
+import { generalDiscovery, localDiscovery } from "@/lib/local-discovery";
 import { categories, cities } from "@/lib/data";
 import { redact, understandRequest } from "@/lib/directory-ai";
 import { geocodePlace } from "@/lib/geocode-place";
@@ -40,7 +41,7 @@ function symbolicService(text: string) {
   return needs.size === 1 ? [...needs][0]! : text;
 }
 
-export async function prepareDirectoryRequest(raw: string, locale: Locale, hasPlaceFilter: boolean) {
+export async function prepareDirectoryRequest(raw: string, locale: Locale, hasPlaceFilter: boolean, selectedSlug?: string) {
   const input = raw.trim().replace(/\s+/g, " ").slice(0, 500);
   // Exclusions must never turn into positive city filters, even if the
   // excluded city is the last word and the provider is unavailable.
@@ -50,8 +51,12 @@ export async function prepareDirectoryRequest(raw: string, locale: Locale, hasPl
       return parsed.location && !parsed.query ? " " : clause;
     }).trim().replace(/[,;]+\s*$/, "");
   const parsed = splitDirectoryQuery(cities, positive);
-  const intent = input && /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(input) ? await understandRequest(input, locale, categories) : null;
-  const possiblePlace = !parsed.location && !intent && !hasPlaceFilter ? extractPlace(positive) : undefined;
+  const referenceCity = selectedSlug ?? (parsed.location && "city" in parsed.location ? parsed.location.city : undefined);
+  const intent = input && /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(input) ? await understandRequest(input, locale, categories, referenceCity) : null;
+  // Interpret the whole question first. The lexical path is an offline fallback.
+  const kind = intent ? intent.visit?.kind : localDiscovery(positive);
+  const broad = kind && generalDiscovery(parsed.query, kind);
+  const possiblePlace = !broad && !parsed.location && !intent && !hasPlaceFilter ? extractPlace(positive) : undefined;
   const place = intent?.place && positive.toLowerCase().includes(intent.place.toLowerCase()) ? intent.place : possiblePlace?.place;
   let location: DirectoryLocation | undefined = parsed.location;
   let unknownPlace: string | undefined;
@@ -80,6 +85,7 @@ export async function prepareDirectoryRequest(raw: string, locale: Locale, hasPl
     (service && !/[\p{L}\p{N}]/u.test(service)) ||
     /^(?:hey|hi|hello|i am looking for|i need|can anyone help|can someone help|help|привіт|потріб(?:но|ен|на|ні)|хелп|поможіть|підкажіть|допоможіть|підкажіть будь ласка|будь хто взагалі|шукаю|де|хто|хто може допомогти|хтось може допомогти|будь ласка)[.?!]*$/iu.test(service)));
   return {
+    kind,
     query: needsClarification ? input : service,
     needsClarification,
     location: hasPlaceFilter ? undefined : location,
