@@ -211,7 +211,7 @@ export default async function BusinessProfilePage({
               {followerCount > 0 ? <span className="inline-flex items-center gap-1.5 px-1"><UsersRound />{followerLabel}</span> : null}
             </div>
           </div>
-          <aside className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-stretch">
+          <aside id="contact" className="min-w-0 scroll-mt-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-stretch">
             <div className="rounded-[1.6rem] border border-foreground/10 bg-card p-4 shadow-sm sm:p-5 lg:sticky lg:top-28 [&_svg]:shrink-0">
               {canViewContacts ? <h2 className="text-xl font-extrabold tracking-tight">{labels.common.contact}</h2> : null}
               {rawBusiness.ownerId ? <div className="mt-3 first:mt-0">

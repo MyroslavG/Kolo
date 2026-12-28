@@ -328,7 +328,7 @@ export function SearchPanel({
           disabled={isSubmitting}
         >
           {isSubmitting
-            ? (locale === "uk" ? "Шукаємо бізнеси…" : "Finding businesses…")
+            ? <span className="min-w-0 truncate">{locale === "uk" ? "Шукаємо…" : "Searching…"}{query.trim() && ` ${query.trim()}`}</span>
             : labels.search.submit}
           {isSubmitting ? (
             <Loader2 aria-hidden className="motion-safe:animate-spin" />

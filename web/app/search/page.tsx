@@ -1,6 +1,9 @@
+import { GoogleFallback, SearchOptions } from "@/components/google-fallback";
+import { redact } from "@/lib/directory-ai";
+import { searchGoogle } from "@/lib/google-directory";
 import type { Metadata } from "next";
 import { NavigationLink as Link } from "@/components/navigation-feedback";
-import { LoaderCircle, Search } from "lucide-react";
+import { ArrowUpRight, Globe2, LoaderCircle, MessageCircle, X } from "lucide-react";
 
 import { BusinessCard } from "@/components/business-card";
 import { BusinessContentTiles } from "@/components/business-content-cards";
@@ -76,7 +79,7 @@ const text = {
     discoverText:
       "Пости, події, послуги й продукти від українських бізнесів у Kolo.",
     searchBusinessTitle: "Знайти бізнес",
-    detectingLocation: "Шукаємо бізнеси поруч…",
+    detectingLocation: "Шукаємо…",
     detectingLocationText:
       "Визначаємо ваше місто. Якщо доступ до геолокації вимкнено, покажемо результати по всій Канаді.",
     clear: "Очистити пошук",
@@ -98,7 +101,7 @@ const text = {
     discoverText:
       "Posts, events, services, and products from Ukrainian businesses on Kolo.",
     searchBusinessTitle: "Find a business",
-    detectingLocation: "Finding businesses near you…",
+    detectingLocation: "Searching…",
     detectingLocationText:
       "We’re checking your location. If location access is off, we’ll show results across Canada.",
     clear: "Clear search",
@@ -126,7 +129,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const longitude = Number(resolvedSearchParams.lng);
   const radiusInKm = Number(resolvedSearchParams.radius) || 75;
   const localOnly = resolvedSearchParams.localOnly === "1";
-  const locationReady = resolvedSearchParams.locationReady === "1" || Boolean(request.unknownPlace);
+  const locationReady = resolvedSearchParams.locationReady === "1" || Boolean(request.unknownPlace) || request.needsClarification;
   const shouldOpenSearch = resolvedSearchParams.openSearch === "1";
   const coordinates =
     Number.isFinite(latitude) && Number.isFinite(longitude)
@@ -142,7 +145,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     !locationReady;
   const shouldAutoDetectLocation =
     !shouldShowDiscovery && !citySlug && !near && !coordinates && !locationReady;
-  const hasSearchIntent = Boolean(
+  const hasSearchIntent = !request.needsClarification && Boolean(
     query?.trim() || citySlug || categorySlug || near || coordinates || localOnly,
   );
   const city = citySlug ? getCity(citySlug) : undefined;
@@ -184,7 +187,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   }
 
   const nextPath = `/search${nextParams.size ? `?${nextParams.toString()}` : ""}`;
-  const recoverySuggestions = getSearchIntentSuggestions(query, locale);
+  const recoverySuggestions = request.needsClarification ? [] : getSearchIntentSuggestions(query, locale);
   const localizedCities = localizeCities(cities, locale).map((cityOption) => ({
     ...cityOption,
     summary: "",
@@ -195,7 +198,19 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     ? localizeCategory(category, locale)
     : undefined;
   const savedSearchCity = city?.name ?? near ?? "";
-  const canSaveSearch = Boolean(
+  const googleEnabled = Boolean(process.env.GEMINI_API_KEY?.trim()) && process.env.KOLO_SEARCH_AI !== "off";
+  const googleQuery = redact(query?.trim() || localizedCategory?.name || "").slice(0, 120);
+  const googleCity = redact(localizedCity?.name || near || request.unknownPlace || "").slice(0, 80);
+
+  // Next encrypts the search terms captured here. Only the optional city field is editable.
+  async function searchOutsideKolo(cityInput: string) {
+    "use server";
+    const place = googleCity || (typeof cityInput === "string" ? redact(cityInput.slice(0, 80)) : "");
+    if (!place || !/^[\p{L}\p{M} .’',-]+$/u.test(place)) return { status: "error" } as const;
+    return searchGoogle(googleQuery, place, locale);
+  }
+
+  const canSaveSearch = !request.needsClarification && Boolean(
     query?.trim() || savedSearchCity.trim() || category?.slug,
   );
 
@@ -213,8 +228,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     return Boolean(savedSearch);
   }
 
-  const resultsTask = shouldAutoDetectLocation || shouldShowDiscovery
-    ? { businesses: [], evidence: null }
+  const resultsTask = request.needsClarification || shouldAutoDetectLocation || shouldShowDiscovery
+    ? { businesses: [], suggestions: [] }
     : searchDirectory({
         intent: request.intent,
         placeLabel: near,
@@ -235,9 +250,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     user && canSaveSearch && !shouldAutoDetectLocation ? checkSavedSearch(user.id) : false,
   ]);
   const localizedResults = localizeBusinesses(directory.businesses, locale);
-  const firstMatch = localizedResults[0];
-  const onlyNationwide = Boolean((citySlug || near || coordinates) && firstMatch &&
-    localizedResults.every((business) => business.servesAllCanada));
+  const placesToAsk = request.unknownPlace ? [] : localizeBusinesses(directory.suggestions, locale);
+  const onlyNationwide = Boolean((citySlug || near || coordinates) && localizedResults.length > 0 &&
+    localizedResults.every((business) => business.nationwideFallback));
   const localizedDiscoveryBusinesses = localizeBusinesses(
     discoveryBusinesses,
     locale,
@@ -275,6 +290,68 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           localizedCategory?.name ?? (labels.allCategories as string),
         );
 
+  const moreOptions = (
+    <>
+      {query && (near || citySlug) && !localOnly ? (
+        <Link
+          className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-muted"
+          href={`/search?${new URLSearchParams({
+            q: query, locationReady: "1", ...(category?.slug ? { category: category.slug } : {}),
+          })}`}
+        >
+          <Globe2 className="size-4" aria-hidden />
+          {locale === "uk" ? "Шукати по всій Канаді" : "Search across Canada"}
+        </Link>
+      ) : null}
+      {canSaveSearch ? (
+        <div className="[&_button]:min-h-11 [&_button]:w-full [&_button]:justify-start [&_button]:rounded-xl [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-3 [&_button]:shadow-none [&_button:hover]:bg-muted">
+          <SaveSearchButton
+            locale={locale}
+            canSave={Boolean(user)}
+            categorySlug={category?.slug}
+            city={savedSearchCity}
+            isSaved={isSavedSearch}
+            localOnly={localOnly}
+            query={query}
+          />
+        </div>
+      ) : null}
+      <Link href="/search" className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-muted">
+        <X aria-hidden className="size-4" />{labels.clear as string}
+      </Link>
+      {recoverySuggestions.length ? (
+        <div className="mt-2 border-t px-3 py-3">
+          <p className="text-sm font-black">
+            {labels.recoveryTitle as string}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {labels.recoveryText as string}
+          </p>
+          <div className="mt-2 grid gap-1">
+            {recoverySuggestions.map((suggestion) => {
+              const suggestionParams = new URLSearchParams(nextParams);
+              suggestionParams.set("q", suggestion.query);
+              suggestionParams.set("category", suggestion.categorySlug);
+
+              return (
+                <Button
+                  asChild
+                  key={`${suggestion.categorySlug}-${suggestion.query}`}
+                  size="sm"
+                  variant="ghost" className="h-auto justify-start whitespace-normal text-left"
+                >
+                  <Link href={`/search?${suggestionParams.toString()}`} loadingName={suggestion.query}>
+                    {suggestion.title}
+                  </Link>
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+
   return (
     <div className="bg-background">
       <SearchResultsTracker
@@ -305,7 +382,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 : input || localizedCategory?.name || labels.title}
             </h1>
             <p className="mt-2 text-sm font-medium leading-6 text-white/75 [overflow-wrap:anywhere]">
-              {summaryText}
+              {placesToAsk.length
+                ? [locale === "uk" ? "Без точного збігу" : "No exact match", near || localizedCity?.name, localizedCategory?.name].filter(Boolean).join(" · ")
+                : summaryText}
             </p>
           </div>
           <div className="min-w-0 md:w-[42%] md:max-w-md md:shrink-0">
@@ -353,7 +432,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             />
           ) : shouldAutoDetectLocation ? (
             <SearchLoadingState
-              title={labels.detectingLocation as string}
+              title={input ? `${labels.detectingLocation} ${input}` : labels.detectingLocation as string}
               text={labels.detectingLocationText as string}
             />
           ) : !shouldShowDiscovery && localizedResults.length > 0 ? (
@@ -364,22 +443,6 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                     ? "Місцевих збігів немає. Ці бізнеси працюють по всій Канаді. Уточніть у них можливість виїзду."
                     : "No local matches. These businesses serve Canada nationwide. Check with them about in-person visits."}
                 </p>
-              ) : null}
-              {firstMatch && query && (directory.evidence || firstMatch.description) && !onlyNationwide ? (
-                <aside className="mb-5 rounded-3xl bg-[#f1ebf6] p-5 text-[#211529] dark:bg-[#33243f] dark:text-white">
-                  <p className="text-sm font-bold">{directory.evidence
-                    ? locale === "uk" ? "Kolo · Підбір за допомогою ШІ" : "Kolo · AI-assisted search"
-                    : locale === "uk" ? "З каталогу Kolo" : "From the Kolo directory"}</p>
-                  <p className="mt-2 text-lg font-bold [overflow-wrap:anywhere]">
-                    {locale === "uk" ? "За вашим запитом «" : "For “"}
-                    {directory.evidence && request.intent ? request.intent.need : query}
-                    {locale === "uk" ? "» варто звернутися до " : "”, try "}
-                    <Link className="underline underline-offset-4" href={`/business/${firstMatch.slug}`}>{firstMatch.name}</Link>.
-                  </p>
-                  <p className="mt-2 text-sm leading-6 [overflow-wrap:anywhere]">
-                    {locale === "uk" ? "З профілю" : "From the listing"}: “{directory.evidence ?? firstMatch.description.slice(0, 220)}{!directory.evidence && firstMatch.description.length > 220 ? "…" : ""}”
-                  </p>
-                </aside>
               ) : null}
               {canSaveSearch ? (
                 <div className="mb-3 flex justify-start">
@@ -427,83 +490,77 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               />
             </div>
           ) : (
-            <div className="rounded-[1.75rem] border border-foreground/10 bg-card px-5 py-10 text-center">
-              <Search className="mx-auto h-10 w-10 text-primary" />
-              <h2 className="mt-4 text-2xl font-extrabold tracking-tight">
-                {labels.noResults as string}
-              </h2>
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-                {shouldShowDiscovery
-                  ? locale === "uk" ? "Спробуйте пошук за назвою або категорією бізнесу." : "Search by business name or category."
-                  : labels.noResultsText as string}
-              </p>
-              {query && (near || citySlug) && !localOnly ? (
-                <Link
-                  className="mx-auto mt-4 block w-fit rounded-full bg-[#ffd54d] px-5 py-3 text-sm font-bold text-[#211529] hover:bg-[#ffe68d]"
-                  href={`/search?${new URLSearchParams({
-                    q: query, locationReady: "1", ...(category?.slug ? { category: category.slug } : {}),
-                  })}`}
-                >
-                  {locale === "uk" ? "Шукати по всій Канаді" : "Search across Canada"}
-                </Link>
-              ) : null}
-              {hasSearchIntent ? (
-                <Button asChild className="mt-5 rounded-full">
-                  <Link href={`/feed?${new URLSearchParams({
-                    ask: "1",
-                    q: query?.trim() || localizedCategory?.name || "",
-                    city: localizedCity?.name || near || "",
-                  })}`}>
-                    {locale === "uk" ? "Запитати у спільноти" : "Ask the community"}
-                  </Link>
-                </Button>
-              ) : null}
-              {recoverySuggestions.length ? (
-                <div className="mx-auto mt-5 max-w-lg border-t pt-5">
-                  <p className="text-sm font-black">
-                    {labels.recoveryTitle as string}
+            <div className="min-w-0 rounded-[1.5rem] border border-foreground/10 bg-card p-4 sm:p-6">
+              {placesToAsk.length ? (
+                <section aria-labelledby="places-to-ask">
+                  <h2 id="places-to-ask" className="text-xl font-extrabold tracking-tight">
+                    {locale === "uk" ? "У кого можна запитати" : "Places worth asking"}
+                  </h2>
+                  <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                    {locale === "uk" ? "Точного збігу немає. Уточніть деталі напряму." : "No exact match. Contact these businesses to check."}
                   </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {labels.recoveryText as string}
-                  </p>
-                  <div className="mt-3 flex flex-wrap justify-center gap-2">
-                    {recoverySuggestions.map((suggestion) => {
-                      const suggestionParams = new URLSearchParams(nextParams);
-                      suggestionParams.set("q", suggestion.query);
-                      suggestionParams.set("category", suggestion.categorySlug);
-
-                      return (
-                        <Button
-                          asChild
-                          key={`${suggestion.categorySlug}-${suggestion.query}`}
-                          size="sm"
-                          variant="outline"
-                        >
-                          <Link href={`/search?${suggestionParams.toString()}`} loadingName={suggestion.query}>
-                            {suggestion.title}
-                          </Link>
-                        </Button>
-                      );
-                    })}
+                  <div className="mt-4 divide-y border-y">
+                    {placesToAsk.map((business) => (
+                      <Link
+                        key={business.id}
+                        href={`/business/${business.slug}#contact`}
+                        className="group flex items-center gap-3 py-3.5 hover:text-primary"
+                      >
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                          <span className="flex flex-wrap items-baseline gap-x-3">
+                            <strong className="text-base font-extrabold group-hover:underline">{business.name}</strong>
+                            <span className="text-xs text-muted-foreground">{business.neighborhood || business.city} · {business.category}</span>
+                          </span>
+                          <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">{business.searchMatch?.evidence}</span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1 text-sm font-bold">
+                          <span className="max-sm:sr-only">{locale === "uk" ? "Контакти" : "Contact"}</span>
+                          <ArrowUpRight aria-hidden className="size-4" />
+                        </span>
+                      </Link>
+                    ))}
                   </div>
+                </section>
+              ) : (
+                <>
+                  <h2 className="text-xl font-extrabold tracking-tight">{labels.noResults as string}</h2>
+                  <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                    {request.needsClarification
+                      ? locale === "uk"
+                        ? "Опишіть, що шукаєте. Наприклад, «хто полагодить ноутбук в Оттаві?»"
+                        : "Describe what you’re looking for. For example, “Who can fix a laptop in Ottawa?”"
+                      : shouldShowDiscovery
+                        ? locale === "uk" ? "Спробуйте пошук за назвою або категорією бізнесу." : "Search by business name or category."
+                        : labels.noResultsText as string}
+                  </p>
+                </>
+              )}
+              {hasSearchIntent && googleQuery && googleEnabled ? (
+                <GoogleFallback
+                  key={JSON.stringify([query, citySlug, near, categorySlug, locale])}
+                  locale={locale}
+                  prompt={input || googleQuery}
+                  query={googleQuery}
+                  city={googleCity}
+                  moreOptions={moreOptions}
+                  searchAction={searchOutsideKolo}
+                />
+              ) : (
+                <div className="mt-5 flex flex-wrap items-start gap-2">
+                  {hasSearchIntent ? (
+                    <Button asChild className="rounded-full">
+                      <Link href={`/feed?${new URLSearchParams({
+                        ask: "1",
+                        q: googleQuery,
+                        city: googleCity,
+                      })}`}>
+                        <MessageCircle aria-hidden />{locale === "uk" ? "Запитати у спільноти" : "Ask the community"}
+                      </Link>
+                    </Button>
+                  ) : null}
+                  <SearchOptions locale={locale}>{moreOptions}</SearchOptions>
                 </div>
-              ) : null}
-              {canSaveSearch ? (
-                <div className="mt-5 flex justify-center">
-                  <SaveSearchButton
-                    locale={locale}
-                    canSave={Boolean(user)}
-                    categorySlug={category?.slug}
-                    city={savedSearchCity}
-                    isSaved={isSavedSearch}
-                    localOnly={localOnly}
-                    query={query}
-                  />
-                </div>
-              ) : null}
-              <Button asChild className="mt-5 rounded-full" variant="outline">
-                <Link href="/search">{labels.clear as string}</Link>
-              </Button>
+              )}
             </div>
           )}
         </div>
@@ -555,7 +612,7 @@ function SearchLoadingState({
       <span className="grid size-11 place-items-center rounded-full bg-[#ffd54d] text-[#211529]">
         <LoaderCircle aria-hidden className="size-6 motion-safe:animate-spin" />
       </span>
-      <h2 className="mt-4 text-2xl font-extrabold tracking-tight">{title}</h2>
+      <h2 className="mt-4 text-2xl font-extrabold tracking-tight [overflow-wrap:anywhere]">{title}</h2>
       <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
         {text}
       </p>

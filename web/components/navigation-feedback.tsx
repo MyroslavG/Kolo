@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
+  Suspense,
   createContext,
   startTransition,
   useCallback,
@@ -18,7 +19,7 @@ import type { Locale } from "@/lib/i18n";
 const messages = {
   uk: {
     business: "Відкриваємо профіль…",
-    search: "Шукаємо бізнеси…",
+    search: "Шукаємо…",
     discover: "Завантажуємо добірку…",
     feed: "Завантажуємо стрічку…",
     events: "Завантажуємо події…",
@@ -28,7 +29,7 @@ const messages = {
   },
   en: {
     business: "Opening business profile…",
-    search: "Finding businesses…",
+    search: "Searching…",
     discover: "Loading recommendations…",
     feed: "Loading feed…",
     events: "Loading events…",
@@ -68,7 +69,9 @@ export function NavigationFeedback({ children, locale }: { children: ReactNode; 
   const [pending, show] = useOptimistic<Pending | null>(null);
   const navigate = useCallback<Navigate>((href, name, options) => {
     startTransition(() => {
-      show({ destination: options?.destination ?? destinationFor(href), name });
+      const destination = options?.destination ?? destinationFor(href);
+      const query = destination === "search" ? new URL(href, window.location.href).searchParams.get("q")?.trim() : "";
+      show({ destination, name: query || name });
       const scroll = options?.scroll;
       if (options?.replace) router.replace(href, { scroll });
       else router.push(href, { scroll });
@@ -104,6 +107,11 @@ export function useNavigate() {
   return navigate;
 }
 
+function PendingSearchQuery() {
+  const query = useSearchParams()?.get("q")?.trim();
+  return query ? <span className="block truncate text-[#ffd54d]">{query}</span> : null;
+}
+
 export function LoadingMessage({ destination }: { destination: Destination }) {
   const locale = useContext(LocaleContext);
   return (
@@ -111,7 +119,10 @@ export function LoadingMessage({ destination }: { destination: Destination }) {
       <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#ffd54d] text-[#211529]">
         <LoaderCircle className="size-6 motion-safe:animate-spin" aria-hidden />
       </span>
-      {messages[locale][destination]}
+      <span className="min-w-0">
+        {messages[locale][destination]}
+        {destination === "search" && <Suspense fallback={null}><PendingSearchQuery /></Suspense>}
+      </span>
     </div>
   );
 }

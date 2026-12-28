@@ -42,25 +42,30 @@ const categorySearchAliases: Record<string, string> = {
 };
 
 const queryAliasGroups = [
-  ["нігті", "ногти", "nails", "nail", "манікюр", "маникюр", "manicure"],
+  ["нігтики", "манік", "манікюру", "нігті", "ногти", "nails", "nail", "манікюр", "маникюр", "manicure", "ніготь", "нігтя", "нігтів", "манікюром"],
   ["брови", "брови", "brows", "eyebrows"],
   ["макіяж", "макияж", "makeup", "mua"],
   ["іпотека", "ипотека", "mortgage", "home loan", "pre approval"],
-  ["taxes", "tax return", "податки", "бухгалтер", "bookkeeper", "bookkeeping", "accountant", "accounting"],
-  ["переїзд", "переезд", "moving", "movers", "relocation"],
-  ["торт", "торти", "cake", "cakes", "dessert", "десерт"],
-  ["фото", "photographer", "photography", "фотограф"],
-  ["ремонт телефону", "phone repair", "iphone repair", "айфон", "телефон"],
-  ["сайт", "website", "web design", "розробка сайту", "вебсайт"],
+  ["taxes", "tax prep", "таксами", "податками", "податків", "податкові декларації", "бухгалтера", "бухгалтерку", "buhgaltera", "bukhhaltera", "buhgalter", "bukhhalter", "tax return", "податки", "бухгалтер", "bookkeeper", "bookkeeping", "accountant", "accounting", "tax advisor", "tax filing", "tax returns", "tax accountant", "податкова декларація"],
+  ["мувінг", "переїзд", "переезд", "moving", "movers", "relocation", "mover", "переїхати", "перевезти меблі", "перевезти диван", "перевезти шафу", "вантажники", "перевезення меблів", "мувінг", "мувінґ", "moving service"],
+  ["тортик", "торт", "тортик", "торта", "тортів", "торти", "cake", "cakes", "dessert", "десерт", "тортика", "тортом", "тортик на замовлення", "cake maker"],
+  ["сімейна фотосесія", "family photographer", "фотографа", "фотографку", "фото", "photographer", "photography", "фотограф", "fotograf", "fotohraf", "пофоткати", "сфоткати", "сфотографувати", "фотозйомка", "фотосесія", "фотосесію"],
+  ["ремонт телефону", "ремонт телефонів", "ремонт телефона", "phone repair", "iphone repair", "ремонт айфонів", "ремонт смартфонів"],
+  ["веб-розробник", "сайт", "website", "web design", "розробка сайту", "вебсайт"],
   ["страхування", "insurance", "broker"],
-  ["юрист", "юриста", "адвокат", "адвоката", "правнича допомога", "юридичні послуги", "lawyer", "lawyers", "legal services", "attorney", "law firm", "law office", "law"],
+  ["адвокатка", "адвокатку", "правник", "правника", "юрист", "юриста", "адвокат", "адвоката", "правнича допомога", "юридичні послуги", "lawyer", "lawyers", "legal services", "attorney", "law firm", "law office", "law"],
   ["репетитор", "tutor", "lessons", "teacher"],
   ["клінінг", "cleaning", "cleaner", "прибирання"],
   ["масаж", "massage", "wellness"],
-  ["сантехнік", "сантехніка", "сантехнічні роботи", "plumber", "plumbing", "sink repair", "faucet repair", "drain cleaning", "ремонт раковини", "ремонт змішувача"],
-  ["перукар", "перукарня", "стрижка", "haircut", "hairdresser", "hair salon", "barber"],
-  ["автосервіс", "ремонт авто", "автомеханік", "механік", "auto repair", "car repair", "mechanic"],
-  ["квіти", "квітів", "букет", "флорист", "квіткова крамниця", "flowers", "flower", "bouquet", "florist", "floral"],
+  ["сантехнік", "сантехніка", "сантехнічні роботи", "plumber", "plumbing", "sink repair", "faucet repair", "drain cleaning", "ремонт раковини", "ремонт змішувача", "крану", "потік кран", "plumer", "plumbers", "plumming", "potik kran", "santehnik"],
+  ["плетіння кіс", "коси", "перукарка", "перукаря", "перукар", "перукарня", "стрижка", "haircut", "hairdresser", "hair salon", "barber"],
+  ["marine repair", "marine mechanic", "boat mechanic", "boat repair", "ремонт човнів", "ремонт катерів", "ремонт човна"],
+  ["car mechanic", "auto mechanic", "автосервіс", "ремонт авто", "автомеханік", "механік", "auto repair", "car repair", "mechanic"],
+  ["квіти", "квітів", "букет", "флорист", "квіткова крамниця", "flowers", "flower", "bouquet", "florist", "floral", "букетик", "букета", "букети", "квіточки", "квітами", "букетів"],
+  ["ремонт компа", "ремонт компів", "ремонт комп’ютера", "ремонт компʼютера", "компʼютерний сервіс", "комп’ютерний сервіс", "ремонт пк", "ремонт ноута", "ремонт ноутбука", "ремонт ноутбуків", "ремонт комп’ютерів", "ремонт компʼютерів", "ремонт комп'ютерів", "computer repair", "laptop repair", "pc repair", "ремонт компьютеров", "ремонт ноутбуков", "remont kompa", "ремонт ноутів", "почистити ноут", "computer service", "computer services", "computer repairs", "ремонт компютерів", "ремонт ноутбуку", "ремонт лаптопа"],
+  ["pierogi", "pierogies", "pierogis", "perogies", "perogy", "varenyky", "вареники", "вареників", "вареники ручної роботи", "вареники домашні"],
+  ["візитки", "візиток", "візитні картки", "візитні картки на замовлення", "business cards", "business card printing", "друк візиток"],
+  ["масажист", "масажиста", "масажистку", "масаж спини", "massage therapist", "масаж", "massage"],
 ];
 
 const querySuggestionGroups = [
@@ -223,9 +228,33 @@ export function getSearchIntent(query: string | undefined): SearchIntent {
   }
 
   const terms = new Set([normalizedQuery]);
+  // Do not expand a trade that the visitor explicitly excluded.
+  const positiveQuery = normalizedQuery
+    .replace(/(?:^| )(?:after a|after the|після) (?:plumbing leak|plumbing repair|ремонту сантехніки)(?: |$)/gu, " ")
+    .replace(/(?:^| )(?:not|except|excluding|не|крім|окрім)(?: a| an)? (?!вмикається|запускається|включається)[\p{L}-]+/gu, " ")
+    .replace(/\s+/g, " ").trim();
+
+  // Require both the device and a symptom. A phone number in a request
+  // or a business selling laptops is not evidence of a repair service.
+  const deviceProblem = /(?:^| )(?:полагодить|поремонтувати|не грузиться|не працює|не завантажується|не вмикається|не включається|не вмикається|не запускається|залитий|полагодьте|dropped|spilled|soaked|died|broken|cracked|won[’\x27]t turn on|fell in|repair|fix|впав|впала|залила|залив|розбив|розбила|зламався|полагодити|фікснути|ремонт)(?: |$)/u;
+  if (deviceProblem.test(normalizedQuery)) {
+    if (/(?:^| )(?:ноут|ноута|ноутбука|компа|макбука|лаптопа|ноутбук|ноутом|компом|макбук|лаптоп|комп|комп’ютер|компʼютер|laptop|macbook|computer|pc)(?: |$)/u.test(positiveQuery)) {
+      terms.add("ремонт комп’ютерів");
+      terms.add("ремонт компʼютерів");
+      terms.add("ремонт комп'ютерів");
+      terms.add("laptop repair");
+      terms.add("computer repair");
+      terms.add("ремонт ноутбуків");
+    }
+    if (/(?:^| )(?:телефону|телефон|телефона|айфон|phone|iphone|smartphone)(?: |$)/u.test(positiveQuery)) {
+      terms.add("phone repair");
+      terms.add("ремонт телефонів");
+      terms.add("ремонт телефону");
+    }
+  }
 
   // A problem can imply a trade. A trade should not retrieve every store selling its parts.
-  if (/(?:^| )(?:sink|faucet|drain|раковин[ауи]|змішувач|кран)(?: |$)/u.test(normalizedQuery)) {
+  if (/(?:^| )(?:sink|faucet|drain|крану|раковин[ауи]|змішувач|кран)(?: |$)/u.test(positiveQuery)) {
     terms.add("plumbing");
     terms.add("plumber");
     terms.add("сантехнік");
@@ -236,9 +265,13 @@ export function getSearchIntent(query: string | undefined): SearchIntent {
       (alias) =>
         alias === normalizedQuery ||
         (normalizedQuery.length >= 4 && alias.startsWith(normalizedQuery)) ||
-        containsSearchPhrase(normalizedQuery, alias),
+        containsSearchPhrase(positiveQuery, alias),
     );
 
+    // “Mechanic” alone often means automotive, but an explicit boat,
+    // bike or machinery request must not expand into car repair.
+    if (group.includes("auto repair") &&
+        /(?:^| )(?:marine|boat|bicycle|bike|motorcycle|scooter|sewing machine|tractor|велосипед[а-я]*|човн[а-я]*|катер[а-я]*|скутер[а-я]*|трактор[а-я]*)(?: |$)/u.test(positiveQuery)) continue;
     if (isMatch) {
       normalizedGroup.forEach((alias) => terms.add(alias));
     }
