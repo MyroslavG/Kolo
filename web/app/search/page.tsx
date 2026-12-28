@@ -1,6 +1,7 @@
+import { HomeSearch } from "@/components/home-search";
 import { DiscoveryLocation } from "@/components/discovery-location";
-import { generalDiscovery, outingDates } from "@/lib/local-discovery";
-import { isLocationPlaceholder, nearbyCityLabel } from "@/lib/location";
+import { outingDates } from "@/lib/local-discovery";
+import { isLocationPlaceholder } from "@/lib/location";
 import { GoogleFallback, SearchOptions } from "@/components/google-fallback";
 import { redact } from "@/lib/directory-ai";
 import { searchGoogle } from "@/lib/google-directory";
@@ -19,8 +20,8 @@ import { SearchResultsTracker } from "@/components/search-results-tracker";
 import { SaveSearchButton } from "@/components/save-search-button";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { prepareDirectoryRequest } from "@/lib/directory-request";
-import { categories, cities, getCategory, getCity } from "@/lib/data";
+import { planDirectorySearch, type DirectoryParams } from "@/lib/directory-plan";
+import { categories, cities } from "@/lib/data";
 import {
   getDirectoryBusinesses,
   searchDirectory,
@@ -41,18 +42,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Business } from "@/lib/types";
 
 type SearchPageProps = {
-  searchParams?: Promise<{
-    q?: string;
-    city?: string;
-    category?: string;
-    near?: string;
-    lat?: string;
-    lng?: string;
-    radius?: string;
-    localOnly?: string;
-    locationReady?: string;
-    openSearch?: string;
-  }>;
+  searchParams?: Promise<DirectoryParams>;
 };
 
 export const metadata: Metadata = {
@@ -120,40 +110,21 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const labels = text[locale];
   const commonLabels = copy[locale];
   const params = searchParams ? await searchParams : {};
-  const input = typeof params.q === "string" ? params.q.trim().slice(0, 500) : "";
-  const hasExplicitPlace = Boolean(params.city || params.near || (params.lat && params.lng));
-  const request = await prepareDirectoryRequest(input, locale, hasExplicitPlace, params.city);
-  const resolvedSearchParams = { ...params, ...request.location };
-  const query = request.query || undefined;
-  const citySlug = resolvedSearchParams.city;
-  const categorySlug = resolvedSearchParams.category;
-  const rawNear = resolvedSearchParams.near?.trim() ?? "";
-  const latitude = Number(resolvedSearchParams.lat);
-  const longitude = Number(resolvedSearchParams.lng);
-  const coordinates = resolvedSearchParams.lat?.trim() && resolvedSearchParams.lng?.trim() &&
-    Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
-      ? { latitude, longitude } : undefined;
-  const city = citySlug ? getCity(citySlug) : undefined;
-  const kind = request.kind;
-  const discovery = kind && (request.intent?.visit || generalDiscovery(query ?? "", kind)) ? kind : undefined;
-  const inferredCity = coordinates ? nearbyCityLabel(cities, coordinates) : "";
-  const near = (isLocationPlaceholder(rawNear) ? inferredCity : rawNear || inferredCity) || undefined;
+  const { input, request, resolvedSearchParams, query, citySlug, categorySlug, latitude, longitude,
+    coordinates, city, category, kind, discovery, near, localOnly, radiusInKm, needsLocation, options
+  } = await planDirectorySearch(params, locale);
   // locationReady also marks a skipped or denied lookup. It does not
   // establish a location for a request that requires a real destination.
-  if (kind && !city && !(near && coordinates)) {
+  if (needsLocation) {
     return (
-      <DiscoveryLocation
-        key={input}
-        cities={localizeCities(cities, locale)}
-        locale={locale}
-        query={input}
-        category={categorySlug}
-        kind={kind}
-      />
+      <section className="container py-8">
+        <div className="rounded-[1.75rem] bg-[#211529] px-4 py-10 text-center text-white">
+          <h1 className="text-2xl font-bold">{locale === "uk" ? "У якому місті шукаємо?" : "Which city should we search?"}</h1>
+          <HomeSearch key={input} cities={localizeCities(cities, locale)} locale={locale} initialQuery={input} category={categorySlug} askCity />
+        </div>
+      </section>
     );
   }
-  const radiusInKm = kind ? 15 : Number(resolvedSearchParams.radius) || 75;
-  const localOnly = Boolean(kind) || resolvedSearchParams.localOnly === "1";
   const locationReady = resolvedSearchParams.locationReady === "1" || Boolean(request.unknownPlace) || request.needsClarification;
   const shouldOpenSearch = resolvedSearchParams.openSearch === "1";
   const shouldShowDiscovery =
@@ -169,7 +140,6 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const hasSearchIntent = !request.needsClarification && Boolean(
     query?.trim() || citySlug || categorySlug || near || coordinates || localOnly,
   );
-  const category = categorySlug ? getCategory(categorySlug) : undefined;
   const user = await getCurrentUser();
   const canViewContacts = Boolean(user);
   const nextParams = new URLSearchParams();
@@ -258,18 +228,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   const resultsTask = request.needsClarification || shouldAutoDetectLocation || shouldShowDiscovery
     ? { businesses: [], suggestions: [] }
-    : searchDirectory({
-        discovery,
-        intent: request.intent,
-        placeLabel: near,
-        query,
-        citySlug: coordinates ? undefined : city?.slug,
-        categorySlug: category?.slug,
-        coordinates,
-        currentUserId: user?.id,
-        localOnly,
-        radiusInKm,
-      });
+    : searchDirectory({ ...options, currentUserId: user?.id });
   const discoveryTask = shouldShowDiscovery
     ? getDirectoryBusinesses(user?.id, { includeContentItems: true })
     : [];
@@ -415,6 +374,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 ? [locale === "uk" ? "Без точного збігу" : "No exact match", near || localizedCity?.name, localizedCategory?.name].filter(Boolean).join(" · ")
                 : summaryText}
             </p>
+            <DiscoveryLocation key={JSON.stringify([input, citySlug, near, latitude, longitude])}
+              cities={localizedCities} locale={locale} query={query || ""} category={categorySlug}
+              city={city?.slug} near={near} required={Boolean(kind)} localOnly={resolvedSearchParams.localOnly === "1"} />
           </div>
           <div className="min-w-0 md:w-[42%] md:max-w-md md:shrink-0">
             <SearchLauncher
@@ -457,10 +419,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               {locale === "uk" ? "Усі події в місті" : "All local events"} <ArrowUpRight aria-hidden className="size-4" />
             </Link>
           )}
-          <Link href={`/search?${new URLSearchParams({ q: query || input, ...(categorySlug ? { category: categorySlug } : {}) })}`}
-            className="inline-flex min-h-10 items-center font-bold underline underline-offset-4">
-            {locale === "uk" ? "Змінити місто" : "Change city"}
-          </Link>
+
         </div>
       )}
       {request.unknownPlace ? (

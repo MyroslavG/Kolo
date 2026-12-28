@@ -27,6 +27,7 @@ export type Business = {
   isSaved?: boolean;
   followerCount?: number;
   searchMatch?: {
+    evidence?: string;
     reason: "name" | "keyword" | "content" | "category" | "description" | "typo" | "match";
     score: number;
   };

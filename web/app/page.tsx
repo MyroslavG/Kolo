@@ -8,9 +8,9 @@ import { HomeCategories } from "@/components/home-categories";
 import { OfficialKoloEventCard } from "@/components/official-kolo-event-card";
 import { RoboBroCampaignCard } from "@/components/robobro-campaign-card";
 
-import { categories } from "@/lib/data";
+import { categories, cities } from "@/lib/data";
 import { getDirectoryBusinesses } from "@/lib/directory-data";
-import { copy, localizeCategories } from "@/lib/i18n";
+import { copy, localizeCategories, localizeCities } from "@/lib/i18n";
 import { getRequestLocale } from "@/lib/locale";
 import { isKoloSummerPartyVisible } from "@/lib/official-events";
 import { getCurrentUser } from "@/lib/supabase/auth";
@@ -47,7 +47,7 @@ export default async function HomePage() {
             <p className="mx-auto mt-8 max-w-xl text-balance sm:mt-10 text-base font-medium leading-relaxed text-white/85 sm:text-xl">
               {home.directorySubtitle}
             </p>
-            <HomeSearch locale={locale} />
+            <HomeSearch locale={locale} cities={localizeCities(cities, locale)} />
           </div>
         </div>
       </section>

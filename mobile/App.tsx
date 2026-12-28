@@ -1,3 +1,4 @@
+import { BrandPressable, MotionPreferences, useReducedMotion, brandEase } from "./src/components/brand-motion";
 import {
   Component,
   useEffect,
@@ -7,6 +8,10 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from "react";
+import { isInOttawa } from "../shared/ottawa-location";
+import type { MobileDirectoryAnswer } from "../shared/mobile-search";
+import { fetchSmartSearch } from "./src/smart-search";
+import { GoogleSearchResults } from "./src/components/google-search-results";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import DateTimePicker, {
   type DateTimePickerEvent,
@@ -670,7 +675,7 @@ const copy = {
     businessSearch: "Пошук бізнесів",
     searchBusinesses: "Знайти бізнес",
     searchStartHint: "Почніть вводити назву, послугу або виберіть категорію.",
-    searchPlaceholder: "Назва, послуга або категорія",
+    searchPlaceholder: "Що ви шукаєте?",
     searchRecoveryText: "Оберіть підказку, щоб знайти близький варіант.",
     searchRecoveryTitle: "Можливо, ви шукали",
     selected: "Вибрано",
@@ -1021,7 +1026,7 @@ const copy = {
     businessSearch: "Business search",
     searchBusinesses: "Find a business",
     searchStartHint: "Start typing a name, service, or choose a category.",
-    searchPlaceholder: "Name, service, or category",
+    searchPlaceholder: "What are you looking for?",
     searchRecoveryText: "Choose a suggestion to find a close match.",
     searchRecoveryTitle: "Maybe you meant",
     selected: "Selected",
@@ -1316,12 +1321,13 @@ class MobileErrorBoundary extends Component<
 export default function App() {
   return (
     <MobileErrorBoundary>
-      <KoloApp />
+      <MotionPreferences><KoloApp /></MotionPreferences>
     </MobileErrorBoundary>
   );
 }
 
 function KoloApp() {
+  const reducedMotion = useReducedMotion();
   const [locale, setLocale] = useState<Locale>("uk");
   const [activeTab, setActiveTab] = useState<Tab>("home");
   const [businessReturnTab, setBusinessReturnTab] = useState<MainTab>("home");
@@ -1335,9 +1341,16 @@ function KoloApp() {
   const [hasLoadedHomeDiscoveryState, setHasLoadedHomeDiscoveryState] =
     useState(false);
   const [query, setQuery] = useState("");
-  const [location, setLocation] = useState("");
-  const hasAppliedInitialLocation = useRef(false);
-  const hasAppliedHomeLocation = useRef(false);
+  const [openSearchForm, setOpenSearchForm] = useState(false);
+  const [location, updateLocation] = useState("");
+  const [gpsPoint, setGpsPoint] = useState<{ lat: number; lng: number }>();
+  const locationEdited = useRef(false);
+  function setLocation(value: string) {
+    locationEdited.current = true;
+    void AsyncStorage.setItem("kolo.search.city", value).catch(() => {});
+    setGpsPoint(undefined);
+    updateLocation(value);
+  }
   const [hasResolvedInitialLocation, setHasResolvedInitialLocation] =
     useState(false);
   const [isResolvingCurrentLocation, setIsResolvingCurrentLocation] =
@@ -1377,9 +1390,9 @@ function KoloApp() {
     useState<Map<string, number>>(() => new Map());
   const [isDirectoryLoading, setIsDirectoryLoading] =
     useState(isSupabaseConfigured);
-  const [searchMatches, setSearchMatches] = useState<
-    BusinessSearchMatch[] | null | undefined
-  >(undefined);
+  const [searchResponse, setSearchResponse] = useState<{
+    key: string; answer?: MobileDirectoryAnswer; fallback?: BusinessSearchMatch[] | null;
+  }>();
   const [ownedBusiness, setOwnedBusiness] = useState<Business | null>(
     isSupabaseConfigured ? null : defaultOwnedBusiness,
   );
@@ -1689,11 +1702,12 @@ function KoloApp() {
 
     try {
       setIsResolvingCurrentLocation(true);
-      const currentLocation = await getCurrentMobileLocationLabel();
+      const currentLocation = await getCurrentMobileLocationLabel(silent, labels.myLocation);
 
       if (currentLocation) {
-        setLocation(currentLocation);
-        return currentLocation;
+        setLocation(currentLocation.label);
+        setGpsPoint(currentLocation.point);
+        return currentLocation.label;
       }
 
       if (!silent) {
@@ -1713,40 +1727,12 @@ function KoloApp() {
   }
 
   useEffect(() => {
-    if (hasAppliedInitialLocation.current) {
-      return;
-    }
-
-    if (location.trim()) {
-      setHasResolvedInitialLocation(true);
-      return;
-    }
-
-    hasAppliedInitialLocation.current = true;
-    void applyCurrentLocation(true).finally(() => {
-      setHasResolvedInitialLocation(true);
-    });
+    let mounted = true;
+    void AsyncStorage.getItem("kolo.search.city").then(city => {
+      if (mounted && !locationEdited.current && city) updateLocation(city);
+    }).catch(() => {}).finally(() => { if (mounted) setHasResolvedInitialLocation(true); });
+    return () => { mounted = false; };
   }, []);
-
-  useEffect(() => {
-    if (
-      activeTab !== "home" ||
-      !hasResolvedInitialLocation ||
-      hasAppliedHomeLocation.current ||
-      isResolvingCurrentLocation ||
-      location.trim()
-    ) {
-      return;
-    }
-
-    hasAppliedHomeLocation.current = true;
-    void applyCurrentLocation(true);
-  }, [
-    activeTab,
-    hasResolvedInitialLocation,
-    isResolvingCurrentLocation,
-    location,
-  ]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !session?.user.id) {
@@ -2537,42 +2523,49 @@ function KoloApp() {
     [query],
   );
 
+  const searchKey = JSON.stringify([effectiveSearchQuery, location.trim(), gpsPoint, selectedCategory, localOnly, locale]);
+  const response = searchResponse?.key === searchKey ? searchResponse : undefined;
+  const smartAnswer = response?.answer;
+  const searchMatches = smartAnswer?.matches ?? response?.fallback;
+  const searchEngine = !effectiveSearchQuery ? "directory" : smartAnswer ? "directory_smart"
+    : searchMatches === null ? "local_fallback" : "relevance_v2";
+
   useEffect(() => {
-    if (!effectiveSearchQuery) {
-      setSearchMatches(undefined);
-      return;
+    if (activeTab !== "search" || !effectiveSearchQuery || searchResponse?.key === searchKey) return;
+    let active = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
+    const categorySlug = selectedCategory === "all" ? undefined : selectedCategory;
+    async function search() {
+      try {
+        const answer = await fetchSmartSearch({ query: effectiveSearchQuery, city: location.trim(),
+          category: categorySlug, point: gpsPoint, localOnly, locale }, controller.signal);
+        if (active) setSearchResponse({ key: searchKey, answer });
+      } catch {
+        if (!active) return;
+        const fallback = await fetchPublishedBusinessSearchMatches({
+          query: effectiveSearchQuery, city: location, categorySlug, localOnly,
+        }).catch(() => null);
+        if (active) setSearchResponse({ key: searchKey, fallback });
+      } finally {
+        clearTimeout(timer);
+      }
     }
-
-    let isMounted = true;
-    setSearchMatches(undefined);
-    const timeout = setTimeout(() => {
-      void fetchPublishedBusinessSearchMatches({
-        categorySlug: selectedCategory === "all" ? undefined : selectedCategory,
-        city: location,
-        localOnly,
-        query: effectiveSearchQuery,
-      }).then((matches) => {
-        if (isMounted) {
-          setSearchMatches(matches);
-        }
-      }).catch((error) => {
-        console.error("[kolo:mobile-search-relevance]", error);
-
-        if (isMounted) {
-          setSearchMatches(null);
-        }
-      });
-    }, 180);
-
-    return () => {
-      isMounted = false;
-      clearTimeout(timeout);
-    };
-  }, [effectiveSearchQuery, localOnly, location, selectedCategory]);
+    void search();
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [activeTab, effectiveSearchQuery, location, gpsPoint, selectedCategory, localOnly, locale, searchKey, searchResponse?.key]);
 
   const results = useMemo(
     () => {
       const searchQuery = effectiveSearchQuery;
+      if (smartAnswer) {
+        const byId = new Map(businesses.map(b => [b.id, b]));
+        const hits = smartAnswer.matches.length ? smartAnswer.matches : smartAnswer.suggestions;
+        return hits.flatMap(hit => {
+          const business = byId.get(hit.businessId);
+          return business ? [{ ...business, searchMatch: hit }] : [];
+        });
+      }
       const searchTerms = getExpandedSearchTerms(searchQuery);
       const useServerSearch = Boolean(searchQuery && Array.isArray(searchMatches));
       const filteredBusinesses = businesses.filter((business) => {
@@ -2629,6 +2622,7 @@ function KoloApp() {
       });
     },
     [
+      smartAnswer,
       businesses,
       effectiveSearchQuery,
       localOnly,
@@ -2642,19 +2636,22 @@ function KoloApp() {
   const profileName = getProfileDisplayName(currentProfile, session);
 
   useEffect(() => {
+    if (reducedMotion) { pageTransition.setValue(1); return; }
     if (lastPageTransitionKey.current === pageTransitionKey) {
       return;
     }
 
     lastPageTransitionKey.current = pageTransitionKey;
     pageTransition.setValue(0);
-    Animated.timing(pageTransition, {
-      duration: 210,
-      easing: Easing.out(Easing.cubic),
+    const transition = Animated.timing(pageTransition, {
+      duration: 215,
+      easing: brandEase,
       toValue: 1,
       useNativeDriver: true,
-    }).start();
-  }, [pageTransition, pageTransitionKey]);
+    });
+    transition.start();
+    return () => transition.stop();
+  }, [pageTransition, pageTransitionKey, reducedMotion]);
 
   useEffect(() => {
     if (hasTrackedAppOpen.current) {
@@ -2728,7 +2725,7 @@ function KoloApp() {
     const hasLocation = Boolean(location.trim());
     const hasSearchIntent = hasKeyword || hasCategory || hasLocation || localOnly;
 
-    if (!hasSearchIntent || (hasKeyword && searchMatches === undefined)) {
+    if (smartAnswer?.status === "location" || !hasSearchIntent || (hasKeyword && searchMatches === undefined)) {
       return;
     }
 
@@ -2738,11 +2735,7 @@ function KoloApp() {
       location,
       query: searchQuery,
       resultCount: results.length,
-      searchEngine: hasKeyword
-        ? searchMatches === null
-          ? "local_fallback"
-          : "relevance_v2"
-        : "directory",
+      searchEngine,
     });
 
     if (lastTrackedSearchKey.current === searchKey) {
@@ -2762,11 +2755,7 @@ function KoloApp() {
           hasLocation,
           localOnly,
           resultCount: results.length,
-          searchEngine: hasKeyword
-            ? searchMatches === null
-              ? "local_fallback"
-              : "relevance_v2"
-            : "directory",
+          searchEngine,
           source: "search_screen",
         },
         searchQuery: searchQuery || undefined,
@@ -2785,11 +2774,7 @@ function KoloApp() {
             hasLocation,
             localOnly,
             resultCount: results.length,
-            searchEngine: hasKeyword
-              ? searchMatches === null
-                ? "local_fallback"
-                : "relevance_v2"
-              : "directory",
+            searchEngine,
             source: "search_screen",
           },
           searchQuery: searchQuery || undefined,
@@ -2807,6 +2792,8 @@ function KoloApp() {
     location,
     query,
     results.length,
+    smartAnswer,
+    searchEngine,
     searchMatches,
     selectedCategory,
     session?.user.id,
@@ -4523,6 +4510,7 @@ function KoloApp() {
   }
 
   function openMainTab(tab: MainTab) {
+    setOpenSearchForm(false);
     setDiscoveryReturnPostKey(null);
     setBusinessReturnFeedPostId(null);
     setSelectedBusinessAnalyticsMetadata(null);
@@ -4544,7 +4532,7 @@ function KoloApp() {
   function askAboutSearch() {
     const keyword = getEffectiveSearchQuery(query);
     const categoryName = selectedCategory === "all" ? "" : getCategoryName(selectedCategory, locale);
-    const draft = getRecommendationDraft(keyword || categoryName, location, locale);
+    const draft = getRecommendationDraft(keyword || categoryName, smartAnswer?.place || location, locale);
     function openDraft() {
       setFeedDraft(draft);
       setFeedPostAsBusiness(false);
@@ -4698,6 +4686,7 @@ function KoloApp() {
               onFeedPostPress={handleHomeFeedPostPress}
               onOpenEvents={() => openMainTab("events")}
               onOpenFeed={() => openMainTab("feed")}
+              onStartSearch={() => { openMainTab("search"); setOpenSearchForm(true); }}
               onOpenSearch={() => openMainTab("search")}
               personalDiscovery={session ? (
                 <PersonalDiscoveryCard
@@ -4730,6 +4719,11 @@ function KoloApp() {
 
           {activeTab === "search" ? (
             <SearchScreen
+              initialOpen={openSearchForm}
+              onSubmitQuery={value => { setQuery(value); setSearchResponse(undefined); }}
+              gpsPoint={gpsPoint}
+              smartAnswer={smartAnswer}
+              searching={Boolean(effectiveSearchQuery && !response)}
               businesses={businesses}
               canViewContacts={canViewContacts}
               dataMessage={dataMessage}
@@ -4767,11 +4761,7 @@ function KoloApp() {
                     helpful,
                     localOnly,
                     resultCount: results.length,
-                    searchEngine: hasKeyword
-                      ? searchMatches === null
-                        ? "local_fallback"
-                        : "relevance_v2"
-                      : "directory",
+                    searchEngine,
                     source: "search_screen",
                   },
                   searchQuery: searchQuery || undefined,
@@ -5281,6 +5271,11 @@ function KeyboardAwareScreen({
 }
 
 function SearchScreen({
+  initialOpen,
+  onSubmitQuery,
+  gpsPoint,
+  smartAnswer,
+  searching,
   businesses,
   canViewContacts,
   dataMessage,
@@ -5316,6 +5311,11 @@ function SearchScreen({
   setSelectedCategory,
   totalCount,
 }: {
+  initialOpen: boolean;
+  onSubmitQuery: (query: string) => void;
+  gpsPoint?: { lat: number; lng: number };
+  smartAnswer?: MobileDirectoryAnswer;
+  searching: boolean;
   businesses: Business[];
   canViewContacts: boolean;
   dataMessage: string;
@@ -5354,7 +5354,10 @@ function SearchScreen({
   setSelectedCategory: (value: string) => void;
   totalCount: number;
 }) {
-  const [isBusinessSearchOpen, setIsBusinessSearchOpen] = useState(false);
+  const [draft, setDraft] = useState(query);
+  useEffect(() => { setDraft(query); }, [query]);
+  function submitQuery() { Keyboard.dismiss(); onSubmitQuery(draft.trim()); }
+  const [isBusinessSearchOpen, setIsBusinessSearchOpen] = useState(initialOpen);
   const [searchFeedback, setSearchFeedback] = useState<boolean | null>(null);
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
   const [selectedDiscoveryTileIndex, setSelectedDiscoveryTileIndex] =
@@ -5366,7 +5369,7 @@ function SearchScreen({
     Date.now(),
   );
   const searchInputRef = useRef<TextInputInstance>(null);
-  const shouldFocusSearchInput = useRef(false);
+  const shouldFocusSearchInput = useRef(initialOpen);
   const hasActiveFilters = hasSearchFilters(
     query,
     location,
@@ -5396,11 +5399,12 @@ function SearchScreen({
     () => getSearchIntentSuggestions(query),
     [query],
   );
+  const resultCity = smartAnswer?.place || location;
   const showSearchRecovery =
     isDataReady &&
     hasBusinessSearchIntent &&
     results.length === 0 &&
-    searchSuggestions.length > 0;
+    !smartAnswer && searchSuggestions.length > 0;
   const searchFeedbackKey = JSON.stringify({
     location,
     localOnly,
@@ -5413,11 +5417,11 @@ function SearchScreen({
   const currentSavedSearchInput = useMemo<SavedSearchInput>(
     () => ({
       categorySlug: selectedCategory === "all" ? "" : selectedCategory,
-      city: location,
+      city: resultCity,
       localOnly,
       query: getEffectiveSearchQuery(query),
     }),
-    [localOnly, location, query, selectedCategory],
+    [localOnly, resultCity, query, selectedCategory],
   );
   const currentSavedSearchKey = getSavedSearchKey(currentSavedSearchInput);
   const canSaveCurrentSearch = Boolean(
@@ -5491,6 +5495,7 @@ function SearchScreen({
   }, [discoveryTiles, onRestoreDiscoveryTile, restoreDiscoveryTileKey]);
 
   function clearBusinessSearch() {
+    setDraft("");
     onClearFilters();
     setIsBusinessSearchOpen(false);
     setIsFilterPanelOpen(false);
@@ -5592,7 +5597,7 @@ function SearchScreen({
           {!isDataReady ? (
             <View style={[styles.loadingCard, isDarkMode ? styles.darkSettingRow : null]}>
               <Text style={[styles.loadingTitle, isDarkMode ? styles.darkText : null]}>
-                {loadingText}
+                {searching ? (locale === "uk" ? "Шукаємо… " : "Searching… ") + query : loadingText}
               </Text>
               <Text style={[styles.loadingLine, isDarkMode ? styles.darkLoadingLine : null]} />
               <Text style={[styles.loadingLineShort, isDarkMode ? styles.darkLoadingLine : null]} />
@@ -5673,7 +5678,10 @@ function SearchScreen({
           />
           <TextInput
             autoCapitalize="none"
-            onChangeText={setQuery}
+            onChangeText={value => { setDraft(value); if (!value.trim()) setQuery(""); }}
+            maxLength={500}
+            returnKeyType="search"
+            onSubmitEditing={submitQuery}
             placeholder={labels.searchPlaceholder}
             placeholderTextColor={isDarkMode ? "#A1A1A6" : "#6E6E73"}
             ref={searchInputRef}
@@ -5681,13 +5689,13 @@ function SearchScreen({
               styles.searchKeywordInput,
               isDarkMode ? styles.darkText : null,
             ]}
-            value={query}
+            value={draft}
           />
-          {query.trim() ? (
+          {draft.trim() ? (
             <Pressable
               accessibilityLabel={labels.close}
               accessibilityRole="button"
-              onPress={() => setQuery("")}
+              onPress={() => { setDraft(""); setQuery(""); }}
               style={styles.searchInlineIconButton}
             >
               <X
@@ -5726,7 +5734,29 @@ function SearchScreen({
           </Pressable>
         </View>
 
-        {searchSuggestions.length && !showSearchRecovery ? (
+            <Field isDarkMode={isDarkMode} label={labels.location}>
+              <LocationPicker
+                compact
+                allowAll
+                isDarkMode={isDarkMode}
+                isResolvingCurrentLocation={isResolvingCurrentLocation}
+                labels={labels}
+                onChange={city => {
+                  if (smartAnswer?.subject && draft === query) setQuery(smartAnswer.subject);
+                  setLocation(city);
+                }}
+                onUseCurrentLocation={async () => {
+                  const city = await onUseCurrentLocation();
+                  if (city && smartAnswer?.subject && draft === query) setQuery(smartAnswer.subject);
+                  return city;
+                }}
+                placeholder={labels.city}
+                showMyLocation
+                value={resultCity}
+              />
+            </Field>
+        <PrimaryButton label={locale === "uk" ? "Знайти" : "Search"} disabled={!draft.trim() || (searching && draft.trim() === query)} onPress={submitQuery} />
+        {!smartAnswer && searchSuggestions.length > 0 && !showSearchRecovery ? (
           <View style={styles.searchSuggestions}>
             <Text
               style={[
@@ -5776,19 +5806,6 @@ function SearchScreen({
 
         {isFilterPanelOpen ? (
           <View style={[styles.searchFilterPanel, isDarkMode ? styles.darkCard : null]}>
-            <Field isDarkMode={isDarkMode} label={labels.location}>
-              <LocationPicker
-                allowAll
-                isDarkMode={isDarkMode}
-                isResolvingCurrentLocation={isResolvingCurrentLocation}
-                labels={labels}
-                onChange={setLocation}
-                onUseCurrentLocation={onUseCurrentLocation}
-                placeholder={labels.city}
-                showMyLocation
-                value={location}
-              />
-            </Field>
             <Field isDarkMode={isDarkMode} label={labels.category}>
               <CategoryPicker
                 allowAll
@@ -5817,7 +5834,7 @@ function SearchScreen({
       {hasBusinessSearchIntent ? (
         <View style={styles.resultsHeader}>
           <Text style={[styles.sectionTitle, styles.resultsTitle, isDarkMode ? styles.darkText : null]}>
-            {labels.find}
+            {locale === "uk" ? "Результати" : "Results"}
           </Text>
           {canSaveCurrentSearch ? (
             <Pressable
@@ -5859,7 +5876,7 @@ function SearchScreen({
             />
           </Pressable>
           <Text style={[styles.resultCount, isDarkMode ? styles.darkBadge : null]}>
-            {resultCountLabel}
+            {searching ? "…" : resultCountLabel}
           </Text>
         </View>
       ) : null}
@@ -5884,16 +5901,28 @@ function SearchScreen({
             {labels.searchStartHint}
           </Text>
         </View>
-      ) : !isDataReady ? (
+      ) : smartAnswer?.status === "location" ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.sectionTitle, isDarkMode && styles.darkText]}>
+          {locale === "uk" ? "У якому місті шукаємо?" : "Which city should we search?"}
+        </Text>
+      ) : smartAnswer?.status === "clarify" ? (
+        <Text style={[styles.mutedText, isDarkMode && styles.darkMutedText]}>
+          {locale === "uk" ? "Що саме ви шукаєте?" : "What would you like to find?"}
+        </Text>
+      ) : !isDataReady || searching ? (
         <View style={[styles.loadingCard, isDarkMode ? styles.darkSettingRow : null]}>
           <Text style={[styles.loadingTitle, isDarkMode ? styles.darkText : null]}>
-            {loadingText}
+            {searching ? (locale === "uk" ? "Шукаємо… " : "Searching… ") + query : loadingText}
           </Text>
           <Text style={[styles.loadingLine, isDarkMode ? styles.darkLoadingLine : null]} />
           <Text style={[styles.loadingLineShort, isDarkMode ? styles.darkLoadingLine : null]} />
         </View>
       ) : results.length > 0 ? (
         <>
+          {smartAnswer && !smartAnswer.matches.length && smartAnswer.suggestions.length > 0 &&
+            <Text style={[styles.sectionTitle, isDarkMode && styles.darkText]}>
+              {locale === "uk" ? "У кого можна запитати" : "Places worth asking"}
+            </Text>}
           {results.map((business, index) => (
             <BusinessCard
               business={business}
@@ -6014,7 +6043,13 @@ function SearchScreen({
           {labels.noResults}
         </Text>
       )}
-      {isDataReady && hasBusinessSearchIntent && canSaveCurrentSearch && !results.length ? (
+      {smartAnswer?.canSearchGoogle && (
+        <GoogleSearchResults key={JSON.stringify([query, location, gpsPoint, selectedCategory, localOnly, locale])}
+          input={{ query, city: location || smartAnswer.place, point: gpsPoint, locale, localOnly,
+            category: selectedCategory === "all" ? undefined : selectedCategory }}
+          place={smartAnswer.place} dark={isDarkMode} />
+      )}
+      {isDataReady && !searching && smartAnswer?.status !== "location" && hasBusinessSearchIntent && canSaveCurrentSearch && (!results.length || (smartAnswer && !smartAnswer.matches.length)) ? (
         <View style={[
           styles.askCommunityAction,
           showSearchRecovery ? styles.askCommunityActionWithRecovery : null,
@@ -6198,6 +6233,7 @@ function DiscoveryViewerPost({
   const [hasLogoError, setHasLogoError] = useState(false);
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
   const [descriptionLineCount, setDescriptionLineCount] = useState(0);
+  const reducedMotion = useReducedMotion();
   const scrollHintAnimation = useRef(new Animated.Value(0)).current;
   const logoUrl = getRenderableImageUrl(
     tile.business.logoUrl,
@@ -6243,7 +6279,7 @@ function DiscoveryViewerPost({
     (isCaptionOpen || visibleMetaItems.length < 2 || !canExpandCaption);
 
   useEffect(() => {
-    if (!showScrollHint || isCaptionOpen) {
+    if (reducedMotion || !showScrollHint || isCaptionOpen) {
       scrollHintAnimation.stopAnimation();
       scrollHintAnimation.setValue(0);
       return;
@@ -6272,7 +6308,7 @@ function DiscoveryViewerPost({
       animation.stop();
       scrollHintAnimation.setValue(0);
     };
-  }, [isCaptionOpen, scrollHintAnimation, showScrollHint]);
+  }, [isCaptionOpen, scrollHintAnimation, showScrollHint, reducedMotion]);
 
   function toggleCaption() {
     if (!canExpandCaption) {
@@ -7203,6 +7239,7 @@ function HomeScreen({
   onFeedPostPress,
   onOpenEvents,
   onOpenFeed,
+  onStartSearch,
   onOpenSearch,
   onCategoryPress,
   onScrollOffsetChange,
@@ -7241,6 +7278,7 @@ function HomeScreen({
   ) => void;
   onOpenEvents: () => void;
   onOpenFeed: () => void;
+  onStartSearch: () => void;
   onOpenSearch: () => void;
   onCategoryPress: (categorySlug: string) => void;
   onScrollOffsetChange: (offset: number) => void;
@@ -7385,9 +7423,14 @@ function HomeScreen({
       style={styles.screen}
       showsVerticalScrollIndicator={false}
     >
-      <Text style={[styles.homeBrand, isDarkMode ? styles.darkText : null]}>
-        Kolo
-      </Text>
+      <Image accessibilityLabel="Kolo" accessibilityRole="image" resizeMode="contain"
+        source={require("./assets/kolo-splash.png")} style={[styles.homeBrand, { tintColor: isDarkMode ? brand.yellow : brand.ink }]} />
+
+      <BrandPressable accessibilityRole="button" onPress={onStartSearch}
+        style={[styles.homeSearchButton, { marginHorizontal: 14 }, isDarkMode && styles.darkCard]}>
+        <Search color={isDarkMode ? brand.yellow : brand.ink} size={21} />
+        <Text style={[styles.homeSearchTitle, isDarkMode && styles.darkText]}>{labels.searchPlaceholder}</Text>
+      </BrandPressable>
 
       <RoboBroCampaignCard isDarkMode={isDarkMode} locale={locale} placement="home" />
 
@@ -7782,9 +7825,8 @@ function HomeLoadingScreen({
       style={styles.screen}
       showsVerticalScrollIndicator={false}
     >
-      <Text style={[styles.homeBrand, isDarkMode ? styles.darkText : null]}>
-        Kolo
-      </Text>
+      <Image accessibilityLabel="Kolo" accessibilityRole="image" resizeMode="contain"
+        source={require("./assets/kolo-splash.png")} style={[styles.homeBrand, { tintColor: isDarkMode ? brand.yellow : brand.ink }]} />
 
       <RoboBroCampaignCard isDarkMode={isDarkMode} locale={locale} placement="home" />
 
@@ -13250,7 +13292,7 @@ function BusinessCard({
         numberOfLines={2}
         style={[styles.descriptionText, isDarkMode ? styles.darkMutedText : null]}
       >
-        {business.description}
+        {business.searchMatch?.evidence ? (locale === "uk" ? "З профілю · " : "From the profile · ") + business.searchMatch.evidence : business.description}
       </Text>
       {hasContacts && !canViewContacts ? (
         <View style={[styles.lockedContactNote, isDarkMode ? styles.darkSettingRow : null]}>
@@ -14900,14 +14942,14 @@ function TabButton({
   const shouldShowBadge = badgeCount > 0 || Boolean(hasBadge);
 
   return (
-    <Pressable
+    <BrandPressable
       accessibilityLabel={label}
       accessibilityRole="button"
       onPress={onPress}
       style={[styles.tabButton, active ? styles.activeTabButton : null]}
     >
       <Icon
-        color={active ? "#FFFFFF" : isDarkMode ? "#E5E5EA" : "#6E6E73"}
+        color={active ? brand.ink : isDarkMode ? "#E5E5EA" : "#6E6E73"}
         size={21}
         strokeWidth={2.6}
       />
@@ -14918,7 +14960,7 @@ function TabButton({
           ) : null}
         </View>
       ) : null}
-    </Pressable>
+    </BrandPressable>
   );
 }
 
@@ -15434,14 +15476,14 @@ function PrimaryButton({
   onPress: () => void;
 }) {
   return (
-    <Pressable
+    <BrandPressable
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
       style={[styles.primaryButton, disabled ? styles.disabledButton : null]}
     >
       <Text style={styles.primaryButtonText}>{label}</Text>
-    </Pressable>
+    </BrandPressable>
   );
 }
 
@@ -15500,8 +15542,8 @@ function DangerButton({
   );
 }
 
-async function getCurrentMobileLocationLabel() {
-  const permissions = await ExpoLocation.requestForegroundPermissionsAsync();
+async function getCurrentMobileLocationLabel(silent: boolean, fallbackLabel: string) {
+  const permissions = silent ? await ExpoLocation.getForegroundPermissionsAsync() : await ExpoLocation.requestForegroundPermissionsAsync();
 
   if (permissions.status !== ExpoLocation.PermissionStatus.GRANTED) {
     return "";
@@ -15510,12 +15552,15 @@ async function getCurrentMobileLocationLabel() {
   const position = await ExpoLocation.getCurrentPositionAsync({
     accuracy: ExpoLocation.Accuracy.Balanced,
   });
+  if (isInOttawa(position.coords)) return { label: "Ottawa", point: undefined };
   const [address] = await ExpoLocation.reverseGeocodeAsync({
     latitude: position.coords.latitude,
     longitude: position.coords.longitude,
-  });
-
-  return getMobileLocationLabel(address);
+  }).catch(() => []);
+  return {
+    label: getMobileLocationLabel(address) || fallbackLabel,
+    point: { lat: Number(position.coords.latitude.toFixed(3)), lng: Number(position.coords.longitude.toFixed(3)) },
+  };
 }
 
 function getMobileLocationLabel(
@@ -17051,6 +17096,8 @@ function normalize(value: string) {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+const brand = { ink: "#211529", yellow: "#FFD54D", paper: "#FAF8FB", lilac: "#F1EBF5", line: "#DED5E5", night: "#17101C", nightCard: "#281D30", nightLine: "#43334D" };
+
 const styles = StyleSheet.create({
   activeCategoryOption: {
     backgroundColor: "#111111",
@@ -17081,7 +17128,7 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
   activeTabButton: {
-    backgroundColor: "#111111",
+    backgroundColor: brand.yellow,
   },
   activeSaveIconButton: {
     backgroundColor: "#111111",
@@ -17564,8 +17611,8 @@ const styles = StyleSheet.create({
   },
   categoryBadge: {
     alignSelf: "flex-start",
-    backgroundColor: "#F3EEE6",
-    borderColor: "#DED5C8",
+    backgroundColor: brand.lilac,
+    borderColor: brand.line,
     borderRadius: 8,
     borderWidth: 1,
     color: "#111111",
@@ -18897,8 +18944,8 @@ const styles = StyleSheet.create({
     opacity: 0.72,
   },
   darkCard: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#2C2C2E",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
   },
   darkAccentText: {
     color: "#0A84FF",
@@ -18921,8 +18968,8 @@ const styles = StyleSheet.create({
     color: "#F5F5F7",
   },
   darkBusinessCard: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#2C2C2E",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
     shadowColor: "#000000",
     shadowOpacity: 0.18,
   },
@@ -19039,8 +19086,8 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255, 255, 255, 0.12)",
   },
   darkInput: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#3A3A3C",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
     color: "#F5F5F7",
   },
   darkKeywordChip: {
@@ -19076,16 +19123,16 @@ const styles = StyleSheet.create({
     shadowColor: "#000000",
   },
   darkSafeArea: {
-    backgroundColor: "#000000",
+    backgroundColor: brand.night,
   },
   darkSettingRow: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#2C2C2E",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
   },
   darkTabBar: {
-    backgroundColor: "#1C1C1E",
-    borderColor: "#F5F5F7",
-    shadowColor: "#FFFFFF",
+    backgroundColor: brand.nightCard,
+    borderColor: brand.nightLine,
+    shadowColor: brand.night,
     shadowOpacity: 0.24,
     shadowRadius: 22,
   },
@@ -19528,7 +19575,7 @@ const styles = StyleSheet.create({
   },
   homeHero: {
     backgroundColor: "#FFFEFB",
-    borderColor: "#E4DDD2",
+    borderColor: brand.line,
     borderWidth: 1,
     borderLeftWidth: 0,
     borderRadius: 0,
@@ -19543,14 +19590,7 @@ const styles = StyleSheet.create({
     lineHeight: 23,
   },
   homeBrand: {
-    alignSelf: "center",
-    color: "#111111",
-    fontSize: 30,
-    fontWeight: "900",
-    letterSpacing: 0.4,
-    lineHeight: 36,
-    marginBottom: -2,
-    marginTop: 10,
+    alignSelf: "center", width: 52, height: 52, marginTop: 8, marginBottom: 4,
   },
   homeLoadingBadge: {
     alignSelf: "flex-start",
@@ -19643,8 +19683,8 @@ const styles = StyleSheet.create({
   },
   homeLoadingSearchCard: {
     alignItems: "center",
-    backgroundColor: "#F8F4ED",
-    borderColor: "#E4DDD2",
+    backgroundColor: brand.lilac,
+    borderColor: brand.line,
     borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
@@ -19670,8 +19710,8 @@ const styles = StyleSheet.create({
   },
   homeSearchButton: {
     alignItems: "center",
-    backgroundColor: "#F8F4ED",
-    borderColor: "#DED5C8",
+    backgroundColor: brand.lilac,
+    borderColor: brand.line,
     borderRadius: 12,
     borderWidth: 1,
     flexDirection: "row",
@@ -20757,14 +20797,14 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     alignItems: "center",
-    backgroundColor: "#6E6E73",
+    backgroundColor: brand.yellow,
     borderRadius: 14,
     minHeight: 52,
     justifyContent: "center",
     paddingHorizontal: 18,
   },
   primaryButtonText: {
-    color: "#FFFFFF",
+    color: brand.ink,
     fontSize: 16,
     fontWeight: "900",
   },
@@ -21082,7 +21122,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 28,
   },
   safeArea: {
-    backgroundColor: "#F7F3EC",
+    backgroundColor: brand.paper,
     flex: 1,
   },
   screen: {
@@ -21116,8 +21156,8 @@ const styles = StyleSheet.create({
     width: 42,
   },
   searchFilterIconButtonActive: {
-    backgroundColor: "#111111",
-    borderColor: "#111111",
+    backgroundColor: brand.ink,
+    borderColor: brand.ink,
   },
   darkSearchFilterIconButtonActive: {
     backgroundColor: "#F5F5F7",
@@ -21191,7 +21231,7 @@ const styles = StyleSheet.create({
   searchKeywordRow: {
     alignItems: "center",
     backgroundColor: "#FFFEFB",
-    borderColor: "#D8CFC2",
+    borderColor: brand.line,
     borderRadius: 999,
     borderWidth: 1,
     flexDirection: "row",
@@ -21569,7 +21609,7 @@ const styles = StyleSheet.create({
   },
   tabBar: {
     backgroundColor: "#FFFFFF",
-    borderColor: "#E5E5EA",
+    borderColor: brand.line,
     borderRadius: 999,
     borderWidth: 1,
     bottom: 36,
@@ -21580,7 +21620,7 @@ const styles = StyleSheet.create({
     padding: 4,
     position: "absolute",
     right: "6%",
-    shadowColor: "#FFFFFF",
+    shadowColor: brand.ink,
     shadowOffset: { height: 0, width: 0 },
     shadowOpacity: 0.32,
     shadowRadius: 18,

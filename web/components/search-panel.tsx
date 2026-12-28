@@ -13,6 +13,7 @@ import {
 import { useNavigate } from "@/components/navigation-feedback";
 
 import { CategoryCombobox } from "@/components/category-combobox";
+import { preferredCity, rememberCity } from "@/components/discovery-location";
 import { LocationField } from "@/components/location-field";
 import type { Category, City } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -133,10 +134,12 @@ export function SearchPanel({
       ? (cities.find((city) => city.slug === nextCitySlug)?.name ?? "")
       : "";
 
-    setCitySlug(nextCitySlug);
-    setLocation(defaultLocation ?? nextCityName);
+    const remembered = !defaultCity && !defaultLocation && !defaultCoordinates && !defaultQuery && !keepCityRoute
+      ? preferredCity(cities) : undefined;
+    setCitySlug(remembered?.slug ?? nextCitySlug);
+    setLocation(remembered?.name ?? defaultLocation ?? nextCityName);
     setLocationCoordinates(defaultCoordinates);
-  }, [cities, defaultCity, defaultLocation, defaultCoordinates]);
+  }, [cities, defaultCity, defaultLocation, defaultCoordinates, defaultQuery, keepCityRoute]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -186,7 +189,8 @@ export function SearchPanel({
         params.set("category", categorySlug);
       }
 
-      if (keepCityRoute && !location.trim() && !citySlug && !searchLocation) {
+      if (citySlug && !locationCoordinates) rememberCity(citySlug);
+      if (!location.trim() && !citySlug && !searchLocation) {
         params.set("locationReady", "1");
       }
 

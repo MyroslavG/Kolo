@@ -1,4 +1,4 @@
-import { discoveryReason, outingDates, type LocalDiscovery } from "@/lib/local-discovery";
+import { discoveryReason, generalDiscovery, outingDates, type LocalDiscovery } from "@/lib/local-discovery";
 import { categories, cities } from "@/lib/data";
 import {
   getDistanceInKm,
@@ -226,6 +226,18 @@ export async function searchDirectory({
       card.searchMatch = { reason: "description", score: 0, evidence: scheduled && kind === "direct"
         ? redact(scheduled).slice(0, 180) : evidence };
       (kind === "direct" ? matches : leads).push(card);
+    }
+    // Broad questions have no additional constraints for the model to verify.
+    // Preserve profile-backed venues and dated events even if the model omitted them.
+    if (generalDiscovery(query ?? "", discovery)) {
+      const seen = new Set(matches.map(card => card.id));
+      for (const venue of keywordVenues) {
+        if (!seen.has(venue.id)) {
+          matches.push(venue);
+          seen.add(venue.id);
+        }
+      }
+      return { businesses: matches, suggestions: leads.filter(card => !seen.has(card.id)) };
     }
     return { businesses: matches, suggestions: leads };
   }

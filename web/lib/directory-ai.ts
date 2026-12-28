@@ -3,6 +3,8 @@ import "server-only";
 import { interpretVisit, referenceDay, type VisitPlan } from "@/lib/local-discovery";
 
 import { headers } from "next/headers";
+import { createHash } from "node:crypto";
+import { unstable_cache } from "next/cache";
 
 import { confirmsRequirements, requestedRequirements, relevantExcerpts, supportsProvider, containsTerm, type ListingQuery } from "@/lib/directory-excerpts";
 import { normalizeLocationInput } from "@/lib/location";
@@ -58,40 +60,55 @@ export function directoryModelUrl() {
     encodeURIComponent(model) + ":generateContent";
 }
 
-async function ask(name: string, instructions: string, input: object, shape: object) {
+const pendingDecisions = new Map<string, Promise<Record<string, unknown>>>();
+
+async function ask(name: string, instructions: string, input: object, shape: ReturnType<typeof schema>) {
   const token = process.env.GEMINI_API_KEY?.trim();
   if (!token || process.env.KOLO_SEARCH_AI === "off") return null;
-  try {
-    const url = directoryModelUrl();
+  const url = directoryModelUrl();
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: instructions }] },
+    contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+    generationConfig: {
+      responseMimeType: "application/json",
+      responseJsonSchema: shape,
+      temperature: 0,
+      maxOutputTokens: 1600,
+    },
+  });
+  // Only share the model decision. Cards, saved state, and contact access
+  // are assembled for the current visitor. A changed excerpt creates a new key.
+  const key = createHash("sha256").update(url).update(body).digest("hex");
+  const compute = unstable_cache(async () => {
     const response = await fetch(url, {
       method: "POST",
       headers: { "x-goog-api-key": token, "Content-Type": "application/json" },
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(7000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: instructions }] },
-        contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseJsonSchema: shape,
-          maxOutputTokens: 1600,
-        },
-      }),
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(7000), body,
     });
-    if (!response.ok) {
-      console.warn("[directory-ai]", name, response.status);
-      return null;
-    }
+    if (!response.ok) throw new Error(String(response.status));
     const json = await response.json();
     const candidate = json.candidates?.[0];
-    if (candidate?.finishReason !== "STOP" || !Array.isArray(candidate.content?.parts)) return null;
+    if (candidate?.finishReason !== "STOP" || !Array.isArray(candidate.content?.parts)) {
+      throw new Error("Incomplete response");
+    }
     const content = candidate.content.parts
       .filter((part: { thought?: boolean }) => !part.thought)
       .map((part: { text?: string }) => part.text)
       .join("");
     const value = JSON.parse(content);
-    return value && typeof value === "object" ? value : null;
+    if (!value || typeof value !== "object" ||
+        Object.keys(shape.properties).some(field => !(field in value))) {
+      throw new Error("Invalid response");
+    }
+    return value;
+  }, ["directory-model-v1", key], { revalidate: 300 });
+
+  try {
+    const existing = pendingDecisions.get(key);
+    if (existing) return await existing;
+    const pending = compute().finally(() => pendingDecisions.delete(key));
+    pendingDecisions.set(key, pending);
+    return await pending;
   } catch {
     console.warn("[directory-ai]", name, "unavailable");
     return null;
