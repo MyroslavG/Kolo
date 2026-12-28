@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowUpRight, Heart, Pin } from "lucide-react";
+import { ArrowUpRight, Heart } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -42,15 +42,11 @@ export function RoboBroCampaignCard({
     >
       {isPost ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-current/10 px-5 py-3 text-xs font-bold text-current/75">
-          <span className="inline-flex items-center gap-1.5 text-current">
-            <Pin aria-hidden="true" className="h-3.5 w-3.5" />
-            {labels.pinned}
-          </span>
           <span>Kolo · {labels.badge}</span>
         </div>
       ) : null}
-      <div className={isPost ? "grid grid-cols-[5.5rem_minmax(0,1fr)] items-center sm:grid-cols-[2fr_3fr] lg:grid-cols-1" : "grid items-center sm:grid-cols-[2fr_3fr]"}>
-        <div className={isPost ? "relative grid h-24 place-items-center sm:h-48 lg:h-40" : "relative grid h-48 place-items-center sm:h-full sm:min-h-64 md:min-h-72"}>
+      <div className={isPost ? "grid grid-cols-[5.5rem_minmax(0,1fr)] items-center sm:grid-cols-[2fr_3fr]" : "grid items-center sm:grid-cols-[2fr_3fr]"}>
+        <div className={isPost ? "relative grid h-24 place-items-center sm:h-48" : "relative grid h-48 place-items-center sm:h-full sm:min-h-64 md:min-h-72"}>
           <div aria-hidden className={cn("absolute h-[82%] max-h-64 aspect-square rounded-full bg-[#ffd54d]", !isPost && "sm:h-auto sm:w-[78%] sm:max-w-64")} />
           <Image
             alt={labels.imageAlt}
@@ -60,7 +56,7 @@ export function RoboBroCampaignCard({
             src="/robobro.png"
           />
         </div>
-        <div className={isPost ? "flex min-w-0 flex-col items-start py-4 pr-4 sm:p-5 lg:pt-0" : "flex min-w-0 flex-col items-start px-5 pb-6 pt-1 sm:py-8 sm:pr-8 md:py-10"}>
+        <div className={isPost ? "flex min-w-0 flex-col items-start py-4 pr-4 sm:p-5" : "flex min-w-0 flex-col items-start px-5 pb-6 pt-1 sm:py-8 sm:pr-8 md:py-10"}>
           {!isPost ? (
             <span className="inline-flex items-center gap-2 text-sm font-bold text-[#563963] dark:text-[#ffd54d]">
               <Heart aria-hidden="true" className="h-4 w-4 fill-current" />

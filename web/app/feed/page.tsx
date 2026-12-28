@@ -225,12 +225,7 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
         <FeedThreadRead postId={threadId} commentIds={posts[0].comments.map((comment) => comment.id)} />
       ) : null}
 
-      <div className={cn("grid grid-cols-1 items-start gap-5", !threadId && "lg:grid-cols-[minmax(0,1fr)_21rem]")}>
-        {!threadId ? (
-          <aside className="min-w-0 lg:col-start-2 lg:row-start-1">
-            <RoboBroCampaignCard locale={locale} placement="feed" />
-          </aside>
-        ) : null}
+      <div className="mx-auto grid max-w-4xl gap-5">
         <div className="min-w-0">
           {posts.length ? (
             <div className="grid min-w-0 grid-cols-1 gap-4">
@@ -261,6 +256,7 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
             </Card>
           )}
         </div>
+        {!threadId && <RoboBroCampaignCard locale={locale} placement="feed" />}
       </div>
     </section>
   );

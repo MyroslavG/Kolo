@@ -133,14 +133,12 @@ export function LocationField({
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
         };
-        const nearestCity = getNearestCity(cities, {
-          latitude: coordinates.latitude,
-          longitude: coordinates.longitude,
-        });
+        const label = nearbyCityLabel(cities, coordinates);
+        const nearestCity = cities.find(city => city.name === label) ?? getNearestCity(cities, coordinates);
 
         if (nearestCity) {
           onCitySlugChange(nearestCity.slug);
-          onValueChange(nearbyCityLabel(cities, coordinates) || labels.currentLocation);
+          onValueChange(label || labels.currentLocation);
           onCoordinatesChange?.(coordinates);
           setStatus(labels.closestCity(nearestCity.name));
         }
