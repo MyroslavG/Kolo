@@ -85,12 +85,14 @@ export function SearchLocationAutoFilter({
           radius,
         });
 
-        params.set(
-          "near",
-          nearestCity || copy[locale].search.currentLocation,
-        );
-        params.set("lat", position.coords.latitude.toFixed(6));
-        params.set("lng", position.coords.longitude.toFixed(6));
+        const city = cities.find(option => option.name === nearestCity);
+        if (city && !radius) {
+          params.set("city", city.slug);
+        } else {
+          params.set("near", nearestCity || copy[locale].search.currentLocation);
+          params.set("lat", position.coords.latitude.toFixed(6));
+          params.set("lng", position.coords.longitude.toFixed(6));
+        }
 
         router.replace(`/search?${params.toString()}`);
       },

@@ -1,12 +1,29 @@
 "use client";
 
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, ChevronDown, MapPin, Search } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { useNavigate } from "@/components/navigation-feedback";
 import { copy, type Locale } from "@/lib/i18n";
+import { CityPicker, preferredCity, rememberCity, setPlaceParams, type SearchPlace } from "@/components/discovery-location";
+import { splitDirectoryQuery } from "@/lib/location";
+import { localDiscovery } from "@/lib/local-discovery";
+import type { City } from "@/lib/types";
 
-export function HomeSearch({ locale }: { locale: Locale }) {
+export function HomeSearch({ locale, cities, initialQuery = "", category, askCity = false }: {
+  locale: Locale; cities: City[]; initialQuery?: string; category?: string; askCity?: boolean;
+}) {
+  const uk = locale === "uk";
+  const [place, setPlace] = useState<SearchPlace>();
+  const [open, setOpen] = useState(askCity);
+  const [waiting, setWaiting] = useState(askCity);
+  const [allCanada, setAllCanada] = useState(false);
+  useEffect(() => {
+    if (askCity) return;
+    const last = preferredCity(cities);
+    if (last) setPlace({ name: last.name, slug: last.slug });
+  }, [cities, askCity]);
+
   const labels = copy[locale].home;
   const navigate = useNavigate();
   const form = useRef<HTMLFormElement>(null);
@@ -51,24 +68,50 @@ export function HomeSearch({ locale }: { locale: Locale }) {
       input.current?.focus();
       return;
     }
-    navigate(`/search?${new URLSearchParams({ q: value, locationReady: "1" })}`, value);
+    const parsed = splitDirectoryQuery(cities, value);
+    if (!parsed.location && !place && localDiscovery(value)) {
+      setWaiting(true);
+      setOpen(true);
+      return;
+    }
+    search(value, place);
+  }
+
+  function search(value: string, selected?: SearchPlace) {
+    const params = new URLSearchParams({ q: value, locationReady: "1" });
+    const embedded = splitDirectoryQuery(cities, value).location;
+    if (embedded && "city" in embedded) rememberCity(embedded.city);
+    if (!embedded && selected) {
+      setPlaceParams(params, selected);
+    }
+    if (category) params.set("category", category);
+    navigate("/search?" + params, value);
+  }
+
+  function pick(selected?: SearchPlace) {
+    rememberCity(selected?.slug);
+    setPlace(selected);
+    setAllCanada(!selected);
+    setWaiting(false);
+    if (waiting && selected && input.current?.value.trim()) search(input.current.value.trim(), selected);
   }
 
   return (
-    <div className="directory-search mx-auto mt-10 max-w-2xl sm:mt-12">
+    <div className="directory-search mx-auto mt-10 max-w-3xl sm:mt-12">
       <form
         action="/search"
         ref={form}
         role="search"
         data-home-search-visible={showHeaderSearch ? undefined : ""}
         onSubmit={submit}
-        className="flex items-center gap-2 rounded-full bg-white py-2 pl-4 pr-2 text-[#211529] shadow-[0_10px_30px_#1008173d] focus-within:ring-4 focus-within:ring-[#ffd54d]/55 sm:gap-3 sm:pl-6"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-[1.75rem] bg-white p-2 text-[#211529] shadow-[0_10px_30px_#1008173d] focus-within:ring-4 focus-within:ring-[#ffd54d]/55 md:grid-cols-[minmax(0,1fr)_17rem_auto] md:rounded-full"
       >
-        <Search aria-hidden className="size-5 shrink-0 text-[#6b5c70]" />
-        <div className="relative min-w-0 flex-1">
+        <div className="col-span-2 flex min-w-0 items-center gap-3 px-3 md:col-span-1 md:px-4">
+          <Search aria-hidden className="size-5 shrink-0 text-[#6b5c70]" />
           <input
             ref={input}
             name="q"
+            defaultValue={initialQuery}
             maxLength={500}
             type="search"
             enterKeyHint="search"
@@ -77,16 +120,19 @@ export function HomeSearch({ locale }: { locale: Locale }) {
             aria-invalid={empty}
             aria-describedby={empty ? "search-error" : undefined}
             onChange={() => setEmpty(false)}
-            placeholder={labels.searchPrompt}
-            className="peer h-[3.25rem] w-full min-w-0 bg-transparent text-base font-medium outline-none placeholder:text-transparent sm:h-12"
+            placeholder={uk ? "Що ви шукаєте?" : "What are you looking for?"}
+            className="h-[3.25rem] min-w-0 flex-1 bg-transparent text-base font-medium outline-none placeholder:text-[#736877] md:h-12"
           />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 hidden items-center text-left text-sm min-[360px]:text-[0.9375rem] font-medium leading-tight text-[#736877] peer-placeholder-shown:flex sm:text-base"
-          >
-            {labels.searchPrompt}
-          </span>
         </div>
+        <button type="button" aria-haspopup="dialog" aria-expanded={open} data-search-place=""
+          onClick={() => { setWaiting(false); setOpen(true); }}
+          className="mr-2 flex h-12 min-w-0 items-center gap-3 border-t border-[#211529]/15 px-3 text-left text-base font-semibold max-[359px]:gap-1.5 max-[359px]:px-2 max-[359px]:text-sm md:border-l md:border-t-0 md:gap-2 md:px-3 md:text-sm">
+          <MapPin aria-hidden className="size-5 shrink-0 text-[#6b5c70]" />
+          <span className="truncate">{place?.name || (allCanada
+            ? uk ? "Уся Канада" : "All Canada"
+            : uk ? "Місто або локація" : "City or my location")}</span>
+          <ChevronDown aria-hidden className="ml-auto size-4 shrink-0" />
+        </button>
         <input type="hidden" name="locationReady" value="1" />
         <button
           type="submit"
@@ -97,12 +143,13 @@ export function HomeSearch({ locale }: { locale: Locale }) {
           onPointerCancel={resetPull}
           onBlur={resetPull}
         >
-          <span className="pointer-events-none flex size-[3.25rem] items-center justify-center gap-2 rounded-full bg-[#ffd54d] px-3 font-extrabold tracking-tight sm:h-12 sm:w-auto sm:px-6">
-            <span className="hidden sm:inline">{labels.searchAction}</span>
+          <span className="pointer-events-none flex size-[3.25rem] items-center justify-center gap-2 rounded-full bg-[#ffd54d] px-3 font-extrabold tracking-tight md:h-12 md:w-auto md:px-6">
+            <span className="hidden md:inline">{labels.searchAction}</span>
             <ArrowRight aria-hidden className="size-6 sm:size-5" />
           </span>
         </button>
       </form>
+      <CityPicker locale={locale} cities={cities} open={open} onOpenChange={setOpen} required={waiting} onPick={pick} />
       {empty ? <p id="search-error" role="alert" className="mt-3 text-sm text-[#ffd54d]">{labels.emptyQuery}</p> : null}
     </div>
   );
