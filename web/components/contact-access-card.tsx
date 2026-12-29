@@ -9,7 +9,7 @@ const labels = {
   uk: {
     action: "Увійти через Google",
     contactText:
-      "Після входу ви побачите контактні дані, які додав власник.",
+      "Увійдіть, щоб переглянути контактні дані бізнесу.",
     contactTitle: "Як зв’язатися",
     mapText: "Увійдіть, щоб переглянути адреси на карті.",
     mapTitle: "Бізнеси на карті",
@@ -17,7 +17,7 @@ const labels = {
   en: {
     action: "Sign in with Google",
     contactText:
-      "Sign in to see the contact details shared by the owner.",
+      "Sign in to see the business’s contact details.",
     contactTitle: "Get in touch",
     mapText: "Sign in to see business addresses on the map.",
     mapTitle: "Businesses on the map",

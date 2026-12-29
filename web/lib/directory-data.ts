@@ -721,7 +721,7 @@ function mapPublishedBusiness(
     ownerName: owner?.owner_name ?? "",
     ownerAvatarUrl: owner?.owner_avatar_url ?? "",
     address,
-    languages: ["Ukrainian", "English"],
+    languages: row.owner_id ? ["Ukrainian", "English"] : [],
     image: "",
     gallery: [],
     featured: false,
@@ -733,7 +733,7 @@ function mapPublishedBusiness(
     createdAt: row.created_at,
     rankingSignals,
     updatedAt: row.updated_at,
-    verifiedAt: row.verified_at ?? undefined,
+    verifiedAt: row.owner_id ? row.verified_at ?? undefined : undefined,
   };
 }
 

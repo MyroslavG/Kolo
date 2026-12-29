@@ -297,7 +297,7 @@ export async function createAdminBusiness(
       serves_all_canada: servesAllCanada,
       description,
       status: "published",
-      verified_at: new Date().toISOString(),
+      verified_at: null,
     });
 
     if (error) {
@@ -349,6 +349,8 @@ export async function createClaimInvite(
     const { data: business, error: businessError } = await supabase
       .from("businesses")
       .select("id, owner_id, name")
+      .is("registration_id", null)
+      .eq("status", "published")
       .eq("id", businessId)
       .single();
 
@@ -390,11 +392,11 @@ export async function createClaimInvite(
         return false;
       }
 
-      if (!ownerEmail || !invite.invited_email) {
+      if (!ownerEmail) {
         return true;
       }
 
-      return invite.invited_email.toLowerCase() === ownerEmail;
+      return invite.invited_email?.toLowerCase() === ownerEmail;
     });
 
     if (reusableInvite?.token) {

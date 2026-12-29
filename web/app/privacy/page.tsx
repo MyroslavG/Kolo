@@ -17,7 +17,7 @@ const text = {
     help: "Маєте запитання про свої дані?",
     contact: "Зв’язатися з підтримкою",
     title: "Політика конфіденційності",
-    updated: "Оновлено: 14 липня 2026",
+    updated: "Оновлено 29 грудня 2026 року",
     intro:
       "Kolo допомагає людям знаходити українські бізнеси в Канаді. Ми збираємо лише ті дані, які потрібні для роботи каталогу, керування бізнес-профілями та захисту доступу власників.",
     sections: [
@@ -65,6 +65,8 @@ const text = {
         id: "choices",
         title: "Ваш вибір",
         items: [
+          "Kolo може створювати профілі з відкритих відомостей про бізнес. Позначка «Без підтвердження власника» означає, що власник ще не керує профілем. Україномовне обслуговування не свідчить про походження власників.",
+          "Без входу в акаунт можна надіслати запит на доступ, запропонувати зміни або попросити видалити такий профіль. Email і текст запиту доступні лише адміністраторам Kolo для перевірки й відповіді. Ми видаляємо ці дані з черги після закриття запиту.",
           "Власник бізнесу може редагувати профіль, контактний email, логотип, послуги та події у кабінеті.",
           "Ви можете не надавати геолокацію і вводити місто вручну.",
           "Щоб попросити видалити або виправити дані, зверніться до адміністратора Kolo через контакт, вказаний у сторінці застосунку або на сайті.",
@@ -78,7 +80,7 @@ const text = {
     help: "Questions about your data?",
     contact: "Contact support",
     title: "Privacy Policy",
-    updated: "Updated: July 14, 2026",
+    updated: "Updated December 29, 2026",
     intro:
       "Kolo helps people find Ukrainian businesses in Canada. We collect only the information needed to run the directory, manage business profiles, and protect owner access.",
     sections: [
@@ -126,6 +128,8 @@ const text = {
         id: "choices",
         title: "Your Choices",
         items: [
+          "Kolo may create listings from public business information. An unclaimed listing is not managed by the business owner. Offering service in Ukrainian does not imply Ukrainian ownership.",
+          "You can request access, suggest corrections or request removal of an unclaimed listing without signing in. Only Kolo admins can see the email and details you submit for review and follow-up. We clear both from the queue when we close the request.",
           "Business owners can edit their profile, contact email, logo, services, products, and events in the dashboard.",
           "You can decline location access and type a city manually.",
           "To request deletion or correction of information, contact the Kolo admin through the contact listed on the app page or website.",

@@ -13,7 +13,8 @@ import {
   UsersRound,
 } from "lucide-react";
 
-import { OwnerHelp } from "@/components/owner-help";
+import { UnclaimedListing } from "@/components/unclaimed-listing";
+import { isUnclaimed, listingCopy } from "../../../../shared/listing-requests";
 import { BusinessContentCards } from "@/components/business-content-cards";
 import { BusinessLogo } from "@/components/business-logo";
 import { BusinessProfileActions } from "@/components/business-profile-actions";
@@ -206,7 +207,11 @@ export default async function BusinessProfilePage({
             <h1 className="mt-5 text-[clamp(2rem,4.5vw,3.75rem)] font-extrabold leading-[1.06] tracking-[-0.045em] [overflow-wrap:anywhere]">{business.name}</h1>
             <p className="mt-2 text-sm font-semibold sm:hidden"><Link href={categoryHref} loadingName={business.category}>{business.category}</Link> · {locationLabel}</p>
             <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-bold empty:hidden [&_svg]:size-4">
-              {business.verifiedAt ? <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ffd54d] px-3 py-2 text-[#211529]"><ShieldCheck />{labels.business.verified}</span> : null}
+              {isUnclaimed(rawBusiness) ? (
+                <span className="rounded-full border border-current/20 bg-white/50 px-3 py-2 dark:bg-black/20">{listingCopy[locale].badge}</span>
+              ) : business.verifiedAt && rawBusiness.ownerId ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ffd54d] px-3 py-2 text-[#211529]"><ShieldCheck />{labels.business.verified}</span>
+              ) : null}
               {business.servesAllCanada ? <span className="inline-flex items-center gap-1.5 rounded-full bg-foreground/5 px-3 py-2"><Globe2 />{servesAllCanadaLabel}</span> : null}
               {followerCount > 0 ? <span className="inline-flex items-center gap-1.5 px-1"><UsersRound />{followerLabel}</span> : null}
             </div>
@@ -307,7 +312,9 @@ export default async function BusinessProfilePage({
                   nextPath={nextPath}
                 />
               )}
-              {!rawBusiness.ownerId ? <OwnerHelp locale={locale} slug={business.slug} /> : null}
+              {isUnclaimed(rawBusiness) && (
+                <UnclaimedListing businessId={rawBusiness.id} name={business.name} locale={locale} />
+              )}
               {isOwner ? (
                 <>
                   <Separator className="my-5" />

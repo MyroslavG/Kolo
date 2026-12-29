@@ -1091,7 +1091,7 @@ function mapPublicBusiness(
     website: business.website ?? "",
     contentItems,
     updatedAt: business.updated_at,
-    verifiedAt: business.verified_at ?? undefined,
+    verifiedAt: business.owner_id ? business.verified_at ?? undefined : undefined,
   };
 }
 

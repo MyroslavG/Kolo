@@ -11,6 +11,8 @@ import {
 } from "react";
 import { isBroadParachuteSearch, withRelatedActivities } from "../shared/related-activities";
 import { isInOttawa } from "../shared/ottawa-location";
+import { isUnclaimed, listingCopy } from "../shared/listing-requests";
+import { UnclaimedListing } from "./src/components/unclaimed-listing";
 import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MobileDirectoryAnswer } from "../shared/mobile-search";
 import { fetchSmartSearch } from "./src/smart-search";
@@ -13078,6 +13080,7 @@ function BusinessCard({
         {business.name}
       </Text>
       <View style={styles.metaRow}>
+        {isUnclaimed(business) ? <Text style={[styles.followerBadge, isDarkMode ? styles.darkBadge : null]}>{listingCopy[locale].badge}</Text> : null}
         {followerLabel ? (
           <Text style={[styles.followerBadge, isDarkMode ? styles.darkBadge : null]}>
             {followerLabel}
@@ -14538,6 +14541,9 @@ function BusinessScreen({
           <Text style={[styles.modalBody, isDarkMode ? styles.darkMutedText : null]}>
             {business.description}
           </Text>
+          {isUnclaimed(business) ? (
+            <UnclaimedListing key={business.id} businessId={business.id} locale={locale} dark={isDarkMode} />
+          ) : null}
           {business.ownerId && !business.ownedByCurrentUser ? (
             <PrimaryButton
               label={labels.messageBusiness}

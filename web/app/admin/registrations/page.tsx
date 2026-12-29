@@ -150,6 +150,7 @@ export default async function AdminRegistrationsPage() {
         .from("businesses")
         .select("id, name, city")
         .is("owner_id", null)
+        .is("registration_id", null)
         .eq("status", "published")
         .order("created_at", { ascending: false }),
     ]);
@@ -256,6 +257,9 @@ export default async function AdminRegistrationsPage() {
         <StateCard icon={<ShieldCheck />} title={errorMessage} />
       ) : (
         <>
+          <Link className="mb-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#ffd54d] px-5 text-sm font-bold text-[#211529]" href="/admin/listing-requests">
+            {locale === "uk" ? "Запити щодо профілів" : "Listing requests"} →
+          </Link>
           <AdminBusinessTools
             categories={localizedCategories}
             cities={localizedCities}
