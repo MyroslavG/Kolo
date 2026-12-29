@@ -77,23 +77,22 @@ export default async function ReviewQueue({
             )}
             <p>{row.rating}/5</p>
             {row.body && <p className="whitespace-pre-wrap break-words">{row.body}</p>}
-            <form action={moderate} className="flex gap-3">
-              <input type="hidden" name="id" value={row.id} />
-              <button
-                name="status"
-                value="approved"
-                className="rounded-full bg-primary px-4 py-2 font-bold text-primary-foreground"
-              >
-                {uk ? "Схвалити" : "Approve"}
-              </button>
-              <button
-                name="status"
-                value="rejected"
-                className="rounded-full border px-4 py-2"
-              >
-                {uk ? "Відхилити" : "Reject"}
-              </button>
-            </form>
+            <div className="flex gap-3">
+              {(["approved", "rejected"] as const).map((status) => (
+                <form key={status} action={moderate}>
+                  <input type="hidden" name="id" value={row.id} />
+                  <input type="hidden" name="status" value={status} />
+                  <button
+                    type="submit"
+                    className={status === "approved"
+                      ? "rounded-full bg-primary px-4 py-2 font-bold text-primary-foreground"
+                      : "rounded-full border px-4 py-2"}
+                  >
+                    {status === "approved" ? (uk ? "Схвалити" : "Approve") : (uk ? "Відхилити" : "Reject")}
+                  </button>
+                </form>
+              ))}
+            </div>
           </article>
         ))
       )}
