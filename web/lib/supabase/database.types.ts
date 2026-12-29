@@ -81,6 +81,12 @@ export type OutreachProspectPriority = "low" | "medium" | "high";
 export type Database = {
   public: {
     Tables: {
+      business_reviews: {
+        Row: import("../../../shared/business-reviews").BusinessReview & { author_id: string };
+        Insert: { business_id: string; rating: number; body?: string | null };
+        Update: { status: "approved" | "rejected" };
+        Relationships: [{ foreignKeyName: "business_reviews_business_id_fkey"; columns: ["business_id"]; isOneToOne: false; referencedRelation: "businesses"; referencedColumns: ["id"] }];
+      };
       business_listing_requests: {
         Row: Omit<ListingRequest, "email" | "details"> & {
           id: string; created_at: string; resolved_at: string | null; outcome: string | null;

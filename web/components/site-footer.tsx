@@ -1,3 +1,4 @@
+import { koloAppStore } from "@/lib/app-store";
 import { NavigationLink as Link } from "@/components/navigation-feedback";
 import { ChevronDown } from "lucide-react";
 
@@ -72,6 +73,7 @@ export function SiteFooter({ locale }: SiteFooterProps) {
           <Link className="hover:text-[#ffd54d]" href="/events">
             {locale === "uk" ? "Події" : "Events"}
           </Link>
+          <a href={koloAppStore} className="font-bold hover:text-[#ffd54d]">{locale === "uk" ? "Завантажити в App Store" : "Download on the App Store"}</a>
           <Link className="hover:text-[#ffd54d]" href="/support">{supportLabel}</Link>
           <Link className="hover:text-[#ffd54d]" href="/privacy">{privacyLabel}</Link>
         </div>

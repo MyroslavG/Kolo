@@ -67,7 +67,7 @@ export async function planDirectorySearch(rawParams: DirectoryParams, locale: Lo
   const radiusInKm = kind ? 15 : Number(resolvedSearchParams.radius) || 75;
   const localOnly = Boolean(kind) || resolvedSearchParams.localOnly === "1";
   const category = categorySlug ? getCategory(categorySlug) : undefined;
-  const needsLocation = Boolean(kind && !city && !(near && coordinates));
+  const needsLocation = Boolean(kind && !city && !coordinates);
   const options = {
     discovery,
     intent: request.intent,

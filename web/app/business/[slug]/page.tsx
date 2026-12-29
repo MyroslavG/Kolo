@@ -1,3 +1,4 @@
+import { BusinessReviews } from "@/components/business-reviews";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { NavigationLink as Link } from "@/components/navigation-feedback";
@@ -44,6 +45,7 @@ type BusinessProfilePageProps = {
     slug: string;
   }>;
   searchParams?: Promise<{
+    reviews?: string;
     from?: string;
     matchReason?: string;
     position?: string;
@@ -421,6 +423,8 @@ export default async function BusinessProfilePage({
           </div>
         </div>
       </section>
+      <div className="container mb-10"><BusinessReviews businessId={rawBusiness.id} slug={slug} userId={user?.id} locale={locale}
+        page={Math.min(10000, Math.max(1, parseInt(String(resolvedSearchParams.reviews),10)||1))}/></div>
     </article>
   );
 }

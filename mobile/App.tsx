@@ -1,3 +1,4 @@
+import { BusinessReviews } from "./src/components/business-reviews";
 import { BrandPressable, MotionPreferences, useReducedMotion, brandEase } from "./src/components/brand-motion";
 import {
   Component,
@@ -4823,6 +4824,7 @@ function KoloApp() {
 
           {activeTab === "business" && displayedBusiness ? (
             <BusinessScreen
+              userId={session?.user.id}
               onRefresh={() => refreshTogether(ownedBusiness && isOwnedBusinessMatch(displayedBusiness, ownedBusiness)
                 ? [loadDirectory(true), reloadOwnedBusiness()] : [loadDirectory(true)])}
               business={displayedBusiness}
@@ -14312,6 +14314,7 @@ function ContentImageCarousel({
 }
 
 function BusinessScreen({
+  userId,
   onRefresh,
   business,
   canViewContacts,
@@ -14329,6 +14332,7 @@ function BusinessScreen({
   onToggleSavedBusiness,
   saveBusyBusinessId,
 }: {
+  userId?: string;
   onRefresh: () => Promise<void>;
   business: Business;
   canViewContacts: boolean;
@@ -14346,7 +14350,11 @@ function BusinessScreen({
   onToggleSavedBusiness: (business: Business) => void;
   saveBusyBusinessId: string | null;
 }) {
-  const refreshControl = usePageRefresh(onRefresh, isDarkMode, locale);
+  const [reviewRevision, setReviewRevision] = useState(0);
+  const refreshControl = usePageRefresh(async () => {
+    await onRefresh();
+    setReviewRevision(n => n + 1);
+  }, isDarkMode, locale);
   const contacts = getBusinessContacts(business, labels);
   const [activeModalTab, setActiveModalTab] = useState<
     "about" | "services" | "events" | "products"
@@ -14577,6 +14585,18 @@ function BusinessScreen({
           ) : null}
         </View>
       ) : null}
+
+      {activeModalTab === "about" && (
+        <BusinessReviews
+          key={business.id + (userId ?? "")}
+          businessId={business.id}
+          userId={userId}
+          locale={locale}
+          dark={isDarkMode}
+          onSignIn={onRequireSignIn}
+          revision={reviewRevision}
+        />
+      )}
 
       {activeModalTab === "services" ? (
         <View style={styles.businessContentList}>{renderContentItems(serviceItems)}</View>
