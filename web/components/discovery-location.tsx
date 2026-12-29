@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, LocateFixed, LoaderCircle, MapPin } from "lucide-react";
 
 import { geocodeSearchLocation } from "@/lib/client-geocoding";
@@ -73,6 +73,7 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
   const [recent, setRecent] = useState<City[]>([]);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const attempt = useRef(0);
   const [error, setError] = useState("");
   const uk = locale === "uk";
   const labels = copy[locale].search;
@@ -85,6 +86,12 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
     }
   }, [open, cities]);
 
+  function dismiss() {
+    attempt.current++;
+    setBusy(false);
+    onOpenChange(false);
+  }
+
   function choose(place?: SearchPlace) {
     onOpenChange(false);
     onPick(place);
@@ -93,19 +100,23 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
   function locate() {
     setError("");
     if (!navigator.geolocation) return setError(labels.locationUnavailable);
+    const token = ++attempt.current;
     setBusy(true);
     navigator.geolocation.getCurrentPosition(position => {
+      if (token !== attempt.current) return;
       const { latitude, longitude } = position.coords;
       const name = nearbyCityLabel(cities, { latitude, longitude });
       setBusy(false);
       const city = cities.find(option => option.name === name);
       if (city) choose({ name, slug: city.slug });
-      else if (name) choose({ name, coordinates: { latitude, longitude } });
-      else setError(missing);
-    }, () => {
+      else choose({ name: name || labels.currentLocation, coordinates: { latitude, longitude } });
+    }, error => {
+      if (token !== attempt.current) return;
       setBusy(false);
-      setError(uk ? "Немає доступу до геолокації. Введіть місто нижче." : "Location unavailable. Enter a city below.");
-    }, { timeout: 8000, maximumAge: 300000 });
+      setError(error.code === 1
+        ? uk ? "Дозвольте цьому сайту доступ до локації в налаштуваннях браузера або введіть місто нижче." : "Allow location for this site in your browser settings, or enter your city below."
+        : uk ? "Не вдалося отримати локацію. Спробуйте ще раз або введіть місто." : "Couldn’t get your location. Try again or enter your city.");
+    }, { timeout: 15000, maximumAge: 300000 });
   }
 
   async function submit(event: FormEvent) {
@@ -118,21 +129,23 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
       const city = cities.find(item => item.slug === location.city);
       if (city) return choose({ name: city.name, slug: city.slug });
     }
+    const token = ++attempt.current;
     setBusy(true);
     try {
       const place = await geocodeSearchLocation(cities, name);
+      if (token !== attempt.current) return;
       if (place) choose({ name, coordinates: place.coordinates });
       else setError(missing);
     } catch {
-      setError(missing);
+      if (token === attempt.current) setError(missing);
     } finally {
-      setBusy(false);
+      if (token === attempt.current) setBusy(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={next => { if (!busy) onOpenChange(next); }}>
-      <DialogContent data-location-choice="" closeDisabled={busy} className="max-w-md rounded-[1.75rem] p-5 sm:p-6">
+    <Dialog open={open} onOpenChange={next => { if (next) onOpenChange(true); else dismiss(); }}>
+      <DialogContent data-location-choice="" className="max-w-md rounded-[1.75rem] p-5 sm:p-6">
         <DialogTitle className="pr-8 text-2xl font-extrabold tracking-tight">
           {uk ? "У якому місті шукаємо?" : "Which city should we search?"}
         </DialogTitle>

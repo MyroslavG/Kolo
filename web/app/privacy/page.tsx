@@ -17,7 +17,7 @@ const text = {
     help: "Маєте запитання про свої дані?",
     contact: "Зв’язатися з підтримкою",
     title: "Політика конфіденційності",
-    updated: "Оновлено: 14 липня 2026",
+    updated: "Оновлено: 29 грудня 2026",
     intro:
       "Kolo допомагає людям знаходити українські бізнеси в Канаді. Ми збираємо лише ті дані, які потрібні для роботи каталогу, керування бізнес-профілями та захисту доступу власників.",
     sections: [
@@ -25,6 +25,7 @@ const text = {
         id: "collection",
         title: "Які дані ми збираємо",
         items: [
+          "Коли ви залишаєте відгук, ми зберігаємо оцінку й текст разом із вашим акаунтом і бізнесом. Модератор перевіряє відгук перед публікацією. Ви можете видалити його у профілі бізнесу.",
           "Дані акаунта, які ви надаєте через Google Sign-In або Sign in with Apple, зокрема ім'я, email і фото профілю, якщо вони доступні.",
           "Інформацію про бізнес, яку власник або адміністратор додає до профілю: назву, опис, категорію, місто, адресу, телефон, сайт, Instagram, логотип, послуги та події.",
           "Контактний email власника, якщо він відрізняється від email акаунта для входу.",
@@ -78,7 +79,7 @@ const text = {
     help: "Questions about your data?",
     contact: "Contact support",
     title: "Privacy Policy",
-    updated: "Updated: July 14, 2026",
+    updated: "Updated: December 29, 2026",
     intro:
       "Kolo helps people find Ukrainian businesses in Canada. We collect only the information needed to run the directory, manage business profiles, and protect owner access.",
     sections: [
@@ -86,6 +87,7 @@ const text = {
         id: "collection",
         title: "Information We Collect",
         items: [
+          "When you review a business, we store the rating and text with your account and the business. A moderator checks the review before publication. You can delete it from the business profile.",
           "Account details provided through Google Sign-In or Sign in with Apple, including your name, email address, and profile photo when available.",
           "Business information added by an owner or admin, including name, description, category, city, address, phone, website, Instagram, logo, services, products, and events.",
           "Owner contact email when it is different from the sign-in account email.",

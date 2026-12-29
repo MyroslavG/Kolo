@@ -1,3 +1,4 @@
+import { AppStoreInvite } from "@/components/app-store-invite";
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 
@@ -67,6 +68,7 @@ export default async function RootLayout({
               <SiteFooter locale={locale} />
             </div>
           </NavigationFeedback>
+          <AppStoreInvite locale={locale} />
           <SupportWidget locale={locale} />
         </ThemeProvider>
         <Analytics />

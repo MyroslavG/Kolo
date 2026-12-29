@@ -227,12 +227,13 @@ export default async function AdminRegistrationsPage() {
           <p className="mt-3 text-muted-foreground">{labels.intro}</p>
         </div>
         {user && isAdmin ? (
+          <div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/admin/reviews">{locale === "uk" ? "Модерація відгуків" : "Moderate reviews"}</Link></Button>
           <Button asChild variant="outline" className="justify-center">
             <Link href="/admin/users">
               <UsersRound className="h-4 w-4" />
               {labels.users}
             </Link>
-          </Button>
+          </Button></div>
         ) : null}
       </div>
 

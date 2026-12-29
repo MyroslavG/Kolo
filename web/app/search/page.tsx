@@ -376,7 +376,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             </p>
             <DiscoveryLocation key={JSON.stringify([input, citySlug, near, latitude, longitude])}
               cities={localizedCities} locale={locale} query={query || ""} category={categorySlug}
-              city={city?.slug} near={near} required={Boolean(kind)} localOnly={resolvedSearchParams.localOnly === "1"} />
+              city={city?.slug} near={near || (coordinates ? commonLabels.search.currentLocation : undefined)} required={Boolean(kind)} localOnly={resolvedSearchParams.localOnly === "1"} />
           </div>
           <div className="min-w-0 md:w-[42%] md:max-w-md md:shrink-0">
             <SearchLauncher
