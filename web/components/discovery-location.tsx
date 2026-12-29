@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, LocateFixed, LoaderCircle, MapPin } from "lucide-react";
 
+import { LocationPermissionHelp } from "./location-permission-help";
 import { geocodeSearchLocation } from "@/lib/client-geocoding";
 import { copy, type Locale } from "@/lib/i18n";
 import { isLocationPlaceholder, nearbyCityLabel, splitDirectoryQuery, type Coordinates } from "@/lib/location";
@@ -74,7 +75,7 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const attempt = useRef(0);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"permission" | "unavailable" | "position" | "city" | null>(null);
   const uk = locale === "uk";
   const labels = copy[locale].search;
   const missing = uk ? "Не вдалося знайти місто. Перевірте назву." : "City not found. Check the spelling.";
@@ -82,7 +83,7 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
     if (open) {
       setRecent(recentCities(cities));
       setValue("");
-      setError("");
+      setError(null);
     }
   }, [open, cities]);
 
@@ -98,8 +99,8 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
   }
 
   function locate() {
-    setError("");
-    if (!navigator.geolocation) return setError(labels.locationUnavailable);
+    setError(null);
+    if (!navigator.geolocation) return setError("unavailable");
     const token = ++attempt.current;
     setBusy(true);
     navigator.geolocation.getCurrentPosition(position => {
@@ -113,9 +114,7 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
     }, error => {
       if (token !== attempt.current) return;
       setBusy(false);
-      setError(error.code === 1
-        ? uk ? "Дозвольте цьому сайту доступ до локації в налаштуваннях браузера або введіть місто нижче." : "Allow location for this site in your browser settings, or enter your city below."
-        : uk ? "Не вдалося отримати локацію. Спробуйте ще раз або введіть місто." : "Couldn’t get your location. Try again or enter your city.");
+      setError(error.code === 1 ? "permission" : "position");
     }, { timeout: 15000, maximumAge: 300000 });
   }
 
@@ -135,9 +134,9 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
       const place = await geocodeSearchLocation(cities, name);
       if (token !== attempt.current) return;
       if (place) choose({ name, coordinates: place.coordinates });
-      else setError(missing);
+      else setError("city");
     } catch {
-      if (token === attempt.current) setError(missing);
+      if (token === attempt.current) setError("city");
     } finally {
       if (token === attempt.current) setBusy(false);
     }
@@ -145,7 +144,7 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
 
   return (
     <Dialog open={open} onOpenChange={next => { if (next) onOpenChange(true); else dismiss(); }}>
-      <DialogContent data-location-choice="" className="max-w-md rounded-[1.75rem] p-5 sm:p-6">
+      <DialogContent data-location-choice="" className="max-h-[90dvh] max-w-md overflow-y-auto overscroll-contain rounded-[1.75rem] p-5 sm:p-6">
         <DialogTitle className="pr-8 text-2xl font-extrabold tracking-tight">
           {uk ? "У якому місті шукаємо?" : "Which city should we search?"}
         </DialogTitle>
@@ -153,13 +152,13 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
         <button type="button" onClick={locate} disabled={busy}
           className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#ffd54d] px-4 font-bold text-[#211529] disabled:opacity-60">
           {busy ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <LocateFixed className="size-5" aria-hidden />}
-          {busy ? labels.locating : labels.useCurrentLocation}
+          {busy ? labels.locating : error === "permission" ? (uk ? "Повторити визначення локації" : "Try my location again") : labels.useCurrentLocation}
         </button>
         <form onSubmit={submit} className="flex min-w-0 items-center gap-2 rounded-full border bg-muted/50 p-1.5 pl-4 focus-within:ring-2 focus-within:ring-primary">
           <MapPin aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <input id="place-city" list="place-choices" required maxLength={80} disabled={busy}
             aria-label={uk ? "Місто" : "City"} placeholder={uk ? "Введіть місто" : "Enter a city"}
-            value={value} onChange={event => { setValue(event.target.value); setError(""); }}
+            value={value} onChange={event => { setValue(event.target.value); setError(null); }}
             className="min-w-0 flex-1 bg-transparent text-base outline-none" />
           <datalist id="place-choices">
             {cities.map(city => <option key={city.slug} value={city.name} />)}
@@ -169,7 +168,12 @@ export function CityPicker({ cities, locale, open, onOpenChange, onPick, require
             <ArrowRight aria-hidden className="size-5" />
           </button>
         </form>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error === "permission" ? <LocationPermissionHelp locale={locale} /> : error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error === "city" ? missing : error === "unavailable" ? labels.locationUnavailable
+              : uk ? "Не вдалося отримати локацію. Спробуйте ще раз або введіть місто." : "Couldn’t get your location. Try again or enter your city."}
+          </p>
+        )}
         {!!recent.length && <div className="flex flex-wrap items-center gap-2">
           <span className="w-full text-sm text-muted-foreground">{uk ? "Нещодавні міста" : "Recent cities"}</span>
           {recent.map(city => <button key={city.slug} type="button" disabled={busy}
