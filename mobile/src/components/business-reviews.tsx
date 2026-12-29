@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   Pressable,
   Text,
   TextInput,
+  StyleSheet,
   View,
 } from "react-native";
 import {
@@ -43,6 +45,7 @@ export function BusinessReviews({
     [body, setBody] = useState(""),
     [message, setMessage] = useState(""),
     [refresh, setRefresh] = useState(0);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let current = true;
     setLoading(true);
@@ -83,6 +86,13 @@ export function BusinessReviews({
       current = false;
     };
   }, [businessId, userId, limit, refresh, revision]);
+  function closePanel() {
+    Keyboard.dismiss();
+    setOpen(false);
+    setRating(0);
+    setBody("");
+    setMessage("");
+  }
   async function save(remove = false) {
     if (busy || !userId || (!remove && !rating)) return;
     setBusy(true);
@@ -98,13 +108,17 @@ export function BusinessReviews({
               .single()
           : await supabase
               .from("business_reviews")
-              .insert({ business_id: businessId, rating, body: body.trim() || null });
+              .insert({
+                business_id: businessId,
+                rating,
+                body: body.trim() || null,
+              });
       if (result.error) {
         setMessage(result.error.code === "23505" ? t.duplicate : t.error);
         return;
       }
-      setRating(0);
-      setBody("");
+      closePanel();
+      setLoading(true);
       setRefresh((n) => n + 1);
     } catch {
       setMessage(t.error);
@@ -129,124 +143,184 @@ export function BusinessReviews({
       </Pressable>
     );
   }
+  const muted = dark ? "#c4b8cc" : "#65566e";
+  const line = dark ? "#493c50" : "#ddd5e1";
+  const actionLabel = mine
+    ? open
+      ? t.close
+      : t.write
+    : open
+      ? t.cancel
+      : t.add;
   return (
     <View
       style={{
         borderRadius: 20,
-        padding: 18,
-        gap: 12,
+        paddingHorizontal: 18,
+        paddingVertical: 10,
         backgroundColor: dark ? "#2a2033" : "#f3eef6",
       }}
     >
-      <Text
-        accessibilityRole="header"
-        style={{ color: ink, fontSize: 23, fontWeight: "800" }}
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          columnGap: 8,
+        }}
       >
-        {t.title}
-      </Text>
-      {loading ? (
-        <ActivityIndicator color={accent} />
-      ) : failed ? (
-        <>
-          <Text style={{ color: ink }}>{t.error}</Text>
-          {button(t.retry, () => setRefresh((n) => n + 1))}
-        </>
-      ) : (
-        <>
-          {!rows.length && <Text style={{ color: ink }}>{t.empty}</Text>}
-          {rows.slice(0, limit).map((row) => (
-            <View key={row.id} style={{ gap: 4 }}>
-              <Text
-                accessibilityLabel={t.rating + " " + row.rating + "/5"}
-                style={{ color: accent }}
-              >
-                {"★".repeat(row.rating)}
-                {"☆".repeat(5 - row.rating)}
-              </Text>
-              {row.body && <Text style={{ color: ink }}>{row.body}</Text>}
-            </View>
-          ))}
-          {rows.length > limit && button(t.more, () => setLimit((n) => n + 10))}
-          {!userId ? (
-            button(t.signIn, onSignIn)
-          ) : mine ? (
-            <>
-              <Text style={{ color: ink }}>{t[mine.status]}</Text>
-              {mine.status !== "approved" && (
-                <Text style={{ color: ink }}>
-                  {mine.rating}/5{mine.body && ` · ${mine.body}`}
-                </Text>
-              )}
-              {button(
-                t.remove,
-                () =>
-                  Alert.alert(t.confirmRemove, undefined, [
-                    { text: t.cancel, style: "cancel" },
-                    {
-                      text: t.remove,
-                      style: "destructive",
-                      onPress: () => void save(true),
-                    },
-                  ]),
-                busy,
-              )}
-            </>
-          ) : (
-            <>
-              <Text style={{ color: ink, fontWeight: "700" }}>{t.write}</Text>
-              <View style={{ flexDirection: "row" }}>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <Pressable
-                    key={n}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: rating === n }}
-                    accessibilityLabel={t.rating + " " + n + "/5"}
-                    onPress={() => setRating(n)}
-                    style={{
-                      width: 44,
-                      height: 44,
-                      justifyContent: "center",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Text style={{ color: accent, fontSize: 31 }}>
-                      {n <= rating ? "★" : "☆"}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-              <TextInput
-                accessibilityLabel={t.body}
-                placeholder={t.body}
-                placeholderTextColor={dark ? "#bfb2c8" : "#64566d"}
-                multiline
-                maxLength={reviewLimit}
-                textAlignVertical="top"
-                value={body}
-                onChangeText={setBody}
-                style={{
-                  color: ink,
-                  backgroundColor: dark ? "#1a141e" : "#fff",
-                  minHeight: 90,
-                  padding: 12,
-                  borderRadius: 12,
-                }}
-              />
-              <Text style={{ color: ink }}>{t.notice}</Text>
-              {button(
-                t.submit,
-                () => void save(),
-                busy || !rating,
-              )}
-            </>
-          )}
-        </>
-      )}
-      {!!message && (
-        <Text accessibilityLiveRegion="polite" style={{ color: ink }}>
-          {message}
+        <Text
+          accessibilityRole="header"
+          style={{ color: ink, fontSize: 21, fontWeight: "800" }}
+        >
+          {t.title}
         </Text>
-      )}
+        {loading ? (
+          <ActivityIndicator color={accent} />
+        ) : (
+          !failed && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={userId ? actionLabel : t.signIn}
+              accessibilityState={
+                userId ? { expanded: open, disabled: busy } : undefined
+              }
+              disabled={busy}
+              onPress={() => {
+                if (!userId) onSignIn();
+                else if (open) closePanel();
+                else setOpen(true);
+              }}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text style={{ color: accent, fontWeight: "700" }}>
+                {actionLabel}
+              </Text>
+            </Pressable>
+          )
+        )}
+      </View>
+      {!loading &&
+        (failed ? (
+          <>
+            <Text style={{ color: ink }}>{t.error}</Text>
+            {button(t.retry, () => setRefresh((n) => n + 1))}
+          </>
+        ) : (
+          <>
+            {open &&
+              userId &&
+              (mine ? (
+                <View>
+                  {mine.status === "approved" ? (
+                    <Text style={{ color: muted }}>{t.approved}</Text>
+                  ) : (
+                    <Text style={{ color: ink }}>
+                      {mine.rating}/5{mine.body && ` · ${mine.body}`}
+                    </Text>
+                  )}
+                  {button(
+                    t.remove,
+                    () =>
+                      Alert.alert(t.confirmRemove, undefined, [
+                        { text: t.cancel, style: "cancel" },
+                        {
+                          text: t.remove,
+                          style: "destructive",
+                          onPress: () => void save(true),
+                        },
+                      ]),
+                    busy,
+                  )}
+                </View>
+              ) : (
+                <View style={{ gap: 6, paddingVertical: 6 }}>
+                  <View
+                    accessibilityRole="radiogroup"
+                    accessibilityLabel={t.rating}
+                    style={{ flexDirection: "row" }}
+                  >
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <Pressable
+                        key={n}
+                        accessibilityRole="radio"
+                        accessibilityState={{
+                          checked: rating === n,
+                          disabled: busy,
+                        }}
+                        accessibilityLabel={t.rating + " " + n + "/5"}
+                        disabled={busy}
+                        onPress={() => setRating(n)}
+                        style={{
+                          width: 44,
+                          height: 44,
+                          justifyContent: "center",
+                          alignItems: "center",
+                        }}
+                      >
+                        <Text style={{ color: accent, fontSize: 30 }}>
+                          {n <= rating ? "★" : "☆"}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <TextInput
+                    accessibilityLabel={t.body}
+                    placeholder={t.body}
+                    placeholderTextColor={muted}
+                    editable={!busy}
+                    multiline
+                    maxLength={reviewLimit}
+                    textAlignVertical="top"
+                    value={body}
+                    onChangeText={setBody}
+                    style={{
+                      color: ink,
+                      backgroundColor: dark ? "#1a141e" : "#fff",
+                      minHeight: 64,
+                      padding: 12,
+                      borderRadius: 12,
+                    }}
+                  />
+                  {button(t.submit, () => void save(), busy || !rating)}
+                </View>
+              ))}
+            {(message || (mine && mine.status !== "approved")) && (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={{ color: muted, paddingVertical: 4 }}
+              >
+                {message || (mine && t[mine.status])}
+              </Text>
+            )}
+            {!rows.length && !mine && !open && (
+              <Text style={{ color: muted, paddingBottom: 4 }}>{t.empty}</Text>
+            )}
+            {rows.slice(0, limit).map((row) => (
+              <View
+                key={row.id}
+                style={{
+                  gap: 4,
+                  paddingVertical: 10,
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderColor: line,
+                }}
+              >
+                <Text
+                  accessibilityLabel={t.rating + " " + row.rating + "/5"}
+                  style={{ color: accent }}
+                >
+                  {"★".repeat(row.rating)}
+                  {"☆".repeat(5 - row.rating)}
+                </Text>
+                {row.body && <Text style={{ color: ink }}>{row.body}</Text>}
+              </View>
+            ))}
+            {rows.length > limit &&
+              button(t.more, () => setLimit((n) => n + 10))}
+          </>
+        ))}
     </View>
   );
 }
