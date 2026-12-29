@@ -43,6 +43,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   colorScheme: "light dark",
 };
 
@@ -57,6 +58,7 @@ export default async function RootLayout({
     <html lang={locale} suppressHydrationWarning>
       <body>
         <ThemeProvider>
+          <div aria-hidden="true" className="browser-top-edge" />
           <ClientErrorReporter />
           <Suspense fallback={null}>
             <AnalyticsTracker />

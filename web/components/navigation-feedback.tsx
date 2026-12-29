@@ -85,7 +85,7 @@ export function NavigationFeedback({ children, locale }: { children: ReactNode; 
         data-navigation-feedback=""
         role="status"
         aria-atomic="true"
-        className="pointer-events-none fixed inset-x-0 top-[4.75rem] z-[100] flex justify-center px-4"
+        className="pointer-events-none fixed inset-x-0 top-[calc(var(--header-height)+0.75rem)] z-[100] flex justify-center px-4"
       >
         {pending ? (
           <div className="flex min-w-0 max-w-full items-center gap-3 rounded-3xl border border-white/15 bg-[#211529] px-4 py-3 text-white shadow-[0_8px_30px_#21152936] sm:max-w-md">

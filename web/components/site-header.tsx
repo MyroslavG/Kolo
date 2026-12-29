@@ -44,7 +44,7 @@ export async function SiteHeader({ locale }: SiteHeaderProps) {
   const localizedCategories = localizeCategories(categories, locale);
 
   return (
-    <header className="sticky top-0 z-40 flex h-16 items-end px-3 sm:px-5">
+    <header data-site-header className="sticky top-0 z-40 flex h-[var(--header-height)] items-end [--gutter:0.75rem] sm:[--gutter:1.25rem] pl-[max(var(--gutter),env(safe-area-inset-left))] pr-[max(var(--gutter),env(safe-area-inset-right))]">
       <div className="relative isolate mx-auto flex h-14 w-full max-w-[1110px] items-center gap-2 rounded-full border border-white/70 bg-white/80 pl-3 pr-2 text-[#211529] shadow-[0_5px_22px_#2115291a,inset_0_1px_1px_#ffffff80] before:absolute before:inset-0 before:-z-10 before:rounded-full before:backdrop-blur-2xl before:backdrop-saturate-150 sm:gap-4 sm:pl-4 dark:border-white/15 dark:bg-[#211529]/80 dark:text-white">
         <Link
           href="/"
