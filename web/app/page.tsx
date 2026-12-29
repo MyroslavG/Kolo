@@ -36,7 +36,7 @@ export default async function HomePage() {
 
   return (
     <div className={onest.className}>
-      <section className="relative -mt-16 isolate overflow-hidden bg-[#211529] text-white">
+      <section className="relative mt-[calc(0px-var(--header-height))] isolate overflow-hidden bg-[#211529] text-white">
         <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_50%_95%,#543262,transparent_70%)]" />
         <div className="directory-hero container grid place-items-center pb-[calc(4rem+10dvh)] pt-24 text-center">
           <div className="w-full min-w-0 max-w-4xl">

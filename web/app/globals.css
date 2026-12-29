@@ -4,6 +4,9 @@
 
 @layer base {
   :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --header-height: calc(4rem + var(--safe-top));
+    --page-top: hsl(0 0% 100%);
     --background: 240 12% 98%;
     --foreground: 240 6% 8%;
     --card: 0 0% 100%;
@@ -30,6 +33,7 @@
   }
 
   .dark {
+    --page-top: hsl(240 5% 13%);
     --background: 240 6% 4%;
     --foreground: 240 7% 96%;
     --card: 240 5% 11%;
@@ -60,6 +64,24 @@
 
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: var(--safe-top);
+    background-color: var(--page-top);
+  }
+
+  html:has(.directory-hero:not([data-scrolled-past])) {
+    --top-edge: #211529;
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    /* Safari samples the topmost opaque edge to tint the area around the clock. */
+    .browser-top-edge {
+      pointer-events: none;
+      position: fixed;
+      inset: -0.5rem 0 auto;
+      z-index: 41;
+      height: calc(1rem + var(--safe-top));
+      background-color: var(--top-edge, var(--page-top));
+    }
   }
 
   @media (max-width: 767px) {
@@ -73,7 +95,7 @@
   body {
     @apply bg-background text-foreground antialiased;
     background-image:
-      radial-gradient(circle at top, hsl(0 0% 100%) 0%, hsl(var(--background)) 38%, hsl(var(--background)) 100%);
+      radial-gradient(circle at top, var(--page-top) 0%, hsl(var(--background)) 38%, hsl(var(--background)) 100%);
     font-family:
       Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
       "Segoe UI", sans-serif;
@@ -81,12 +103,19 @@
 
   .dark body {
     background-image:
-      radial-gradient(circle at top, hsl(240 5% 13%) 0%, hsl(var(--background)) 44%, hsl(var(--background)) 100%);
+      radial-gradient(circle at top, var(--page-top) 0%, hsl(var(--background)) 44%, hsl(var(--background)) 100%);
   }
 
   ::selection {
     background: hsl(var(--accent));
     color: hsl(var(--accent-foreground));
+  }
+}
+
+@layer components {
+  .container {
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
   }
 }
 
@@ -109,6 +138,7 @@
 }
 
 .directory-hero {
+  border-top: var(--safe-top) solid transparent;
   min-height: 100vh;
   min-height: 100dvh;
 }

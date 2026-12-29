@@ -33,13 +33,30 @@ export function HomeSearch({ locale, cities, initialQuery = "", category, askCit
 
   useEffect(() => {
     const search = form.current;
-    if (!search) return;
-    // Reveal the header search once the form scrolls under the sticky header.
-    const observer = new IntersectionObserver(([entry]) => {
-      setShowHeaderSearch(entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0));
-    }, { rootMargin: "-64px 0px 0px 0px" });
-    observer.observe(search);
-    return () => observer.disconnect();
+    const header = document.querySelector<HTMLElement>("[data-site-header]");
+    if (!search || !header) return;
+    const hero = search.closest(".directory-hero");
+    const heroObserver = new IntersectionObserver(([entry]) => {
+      hero?.toggleAttribute("data-scrolled-past", entry.boundingClientRect.bottom <= 0);
+    });
+    if (hero) heroObserver.observe(hero);
+
+    // Rotation can change the safe inset and the height of the sticky header.
+    let observer: IntersectionObserver | undefined;
+    const resize = new ResizeObserver(() => {
+      observer?.disconnect();
+      observer = new IntersectionObserver(([entry]) => {
+        setShowHeaderSearch(entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0));
+      }, { rootMargin: `-${header.offsetHeight}px 0px 0px 0px` });
+      observer.observe(search);
+    });
+    resize.observe(header);
+    return () => {
+      heroObserver.disconnect();
+      hero?.removeAttribute("data-scrolled-past");
+      resize.disconnect();
+      observer?.disconnect();
+    };
   }, []);
 
   function attract(event: React.PointerEvent<HTMLButtonElement>) {
