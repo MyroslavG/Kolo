@@ -9,6 +9,7 @@ import { formatExternalUrl, formatLocationParts } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { Locale } from "@/lib/i18n";
+import { isUnclaimed, listingCopy } from "../../shared/listing-requests";
 
 type BusinessCardProps = {
   business: Business;
@@ -103,6 +104,7 @@ export function BusinessCard({
             ) : null}
           </div>
           <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            {isUnclaimed(business) && <span className="text-xs font-semibold">{listingCopy[locale].badge}</span>}
             {followerCount > 0 ? (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
                 <UsersRound className="h-3.5 w-3.5" />

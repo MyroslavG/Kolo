@@ -8,6 +8,8 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+import type { ListingRequest } from "../../../shared/listing-requests";
+
 export type AppRole = "user" | "admin";
 export type BusinessRegistrationStatus = "pending" | "approved" | "rejected";
 export type BusinessStatus = "published" | "hidden";
@@ -84,6 +86,15 @@ export type Database = {
         Insert: { business_id: string; rating: number; body?: string | null };
         Update: { status: "approved" | "rejected" };
         Relationships: [{ foreignKeyName: "business_reviews_business_id_fkey"; columns: ["business_id"]; isOneToOne: false; referencedRelation: "businesses"; referencedColumns: ["id"] }];
+      };
+      business_listing_requests: {
+        Row: Omit<ListingRequest, "email" | "details"> & {
+          id: string; created_at: string; resolved_at: string | null; outcome: string | null;
+          email: string | null; details: string | null;
+        };
+        Insert: ListingRequest;
+        Update: never;
+        Relationships: [];
       };
       feed_activity: {
         Row: FeedActivity;
@@ -1038,6 +1049,10 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      review_listing_request: {
+        Args: { request_id: string; decision: string; expected_updated_at: string; corrections: Json };
+        Returns: undefined;
+      };
       get_kolo_home_updates: { Args: never; Returns: HomeUpdate[] };
       get_kolo_owner_monthly_summary: {
         Args: { target_business_id: string };

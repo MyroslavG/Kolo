@@ -105,7 +105,7 @@ export const copy = {
     },
     explore: {
       fallbackTitle: "Пошук",
-      badge: "Українські бізнеси",
+      badge: "Для української спільноти",
       title: (category: string, city: string) => `${category} у місті ${city}`,
       description: (categoryDescription: string) =>
         `${categoryDescription} Знайдіть місце, куди варто зателефонувати, завітати або зберегти на потім.`,
@@ -121,7 +121,7 @@ export const copy = {
       openInMaps: "Відкрити в Google Maps",
       area: (city: string) => `Район ${city}`,
       metadataDescription: (category: string, city: string, province: string) =>
-        `Знайдіть українські бізнеси в категорії "${category}" у місті ${city}, ${province}.`,
+        `Знайдіть бізнеси для української спільноти в категорії "${category}" у місті ${city}, ${province}.`,
       mapTitle: (category: string, city: string) =>
         `Карта: ${category} у місті ${city}`,
     },
@@ -149,7 +149,7 @@ export const copy = {
     },
     footer: {
       text:
-        "Знаходьте українські ресторани, консультантів, магазини, майстрів і локальні сервіси в Канаді.",
+        "Знаходьте українські бізнеси та фахівців, які надають послуги українською по всій Канаді.",
       cities: "Міста",
       categories: "Категорії",
     },
@@ -255,7 +255,7 @@ export const copy = {
     },
     explore: {
       fallbackTitle: "Explore",
-      badge: "Ukrainian-owned businesses",
+      badge: "For the Ukrainian community",
       title: (category: string, city: string) => `${category} in ${city}`,
       description: (categoryDescription: string) =>
         `${categoryDescription} Find a place worth calling, visiting, or saving for later.`,
@@ -272,7 +272,7 @@ export const copy = {
       openInMaps: "Open in Google Maps",
       area: (city: string) => `${city} area`,
       metadataDescription: (category: string, city: string, province: string) =>
-        `Find Ukrainian-owned ${category.toLowerCase()} in ${city}, ${province}.`,
+        `Find ${category.toLowerCase()} serving the Ukrainian community in ${city}, ${province}.`,
       mapTitle: (category: string, city: string) =>
         `${category} in ${city} map`,
     },
@@ -300,7 +300,7 @@ export const copy = {
     },
     footer: {
       text:
-        "Discover Ukrainian-owned restaurants, advisors, shops, trades, and local services across Canada.",
+        "Find Ukrainian-owned businesses and services available in Ukrainian across Canada.",
       cities: "Cities",
       categories: "Categories",
     },

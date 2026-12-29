@@ -12,6 +12,8 @@ import {
 } from "react";
 import { isBroadParachuteSearch, withRelatedActivities } from "../shared/related-activities";
 import { isInOttawa } from "../shared/ottawa-location";
+import { isUnclaimed, listingCopy } from "../shared/listing-requests";
+import { UnclaimedListing } from "./src/components/unclaimed-listing";
 import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MobileDirectoryAnswer } from "../shared/mobile-search";
 import { fetchSmartSearch } from "./src/smart-search";
@@ -569,7 +571,7 @@ const copy = {
     hour: "Година",
     home: "Головна",
     homeIntro:
-      "Знаходьте українські бізнеси, сервіси та спеціалістів у Канаді.",
+      "Знаходьте українські бізнеси та послуги українською в Канаді.",
     homeTitle: "Українські бізнеси поруч",
     latestUpdates: "Нові послуги, продукти та події",
     localOnly: "Лише локальні",
@@ -941,7 +943,7 @@ const copy = {
     hour: "Hour",
     home: "Home",
     homeIntro:
-      "Find Ukrainian-owned businesses, services, and specialists in Canada.",
+      "Find Ukrainian-owned businesses and services available in Ukrainian across Canada.",
     homeTitle: "Ukrainian businesses nearby",
     latestUpdates: "New services, products & events",
     localOnly: "Local only",
@@ -13080,6 +13082,7 @@ function BusinessCard({
         {business.name}
       </Text>
       <View style={styles.metaRow}>
+        {isUnclaimed(business) ? <Text style={[styles.followerBadge, isDarkMode ? styles.darkBadge : null]}>{listingCopy[locale].badge}</Text> : null}
         {followerLabel ? (
           <Text style={[styles.followerBadge, isDarkMode ? styles.darkBadge : null]}>
             {followerLabel}
@@ -14546,6 +14549,9 @@ function BusinessScreen({
           <Text style={[styles.modalBody, isDarkMode ? styles.darkMutedText : null]}>
             {business.description}
           </Text>
+          {isUnclaimed(business) ? (
+            <UnclaimedListing key={business.id} businessId={business.id} locale={locale} dark={isDarkMode} />
+          ) : null}
           {business.ownerId && !business.ownedByCurrentUser ? (
             <PrimaryButton
               label={labels.messageBusiness}
