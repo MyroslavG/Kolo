@@ -25,7 +25,7 @@ const text = {
         id: "collection",
         title: "Які дані ми збираємо",
         items: [
-          "Коли ви залишаєте відгук, ми зберігаємо оцінку й текст разом із вашим акаунтом і бізнесом. Модератор перевіряє відгук перед публікацією. Ви можете видалити його у профілі бізнесу.",
+          "Коли ви залишаєте відгук, ми зберігаємо вашу оцінку та коментар, якщо ви його додали. Відгук пов’язаний із вашим акаунтом і профілем бізнесу. Модератор перевіряє відгук перед публікацією. Ви можете видалити його у профілі бізнесу.",
           "Дані акаунта, які ви надаєте через Google Sign-In або Sign in with Apple, зокрема ім'я, email і фото профілю, якщо вони доступні.",
           "Інформацію про бізнес, яку власник або адміністратор додає до профілю: назву, опис, категорію, місто, адресу, телефон, сайт, Instagram, логотип, послуги та події.",
           "Контактний email власника, якщо він відрізняється від email акаунта для входу.",
@@ -87,7 +87,7 @@ const text = {
         id: "collection",
         title: "Information We Collect",
         items: [
-          "When you review a business, we store the rating and text with your account and the business. A moderator checks the review before publication. You can delete it from the business profile.",
+          "When you review a business, we store your rating and any comment you add with your account and the business. A moderator checks the review before publication. You can delete it from the business profile.",
           "Account details provided through Google Sign-In or Sign in with Apple, including your name, email address, and profile photo when available.",
           "Business information added by an owner or admin, including name, description, category, city, address, phone, website, Instagram, logo, services, products, and events.",
           "Owner contact email when it is different from the sign-in account email.",

@@ -76,7 +76,7 @@ export default async function ReviewQueue({
               </Link>
             )}
             <p>{row.rating}/5</p>
-            <p className="whitespace-pre-wrap break-words">{row.body}</p>
+            {row.body && <p className="whitespace-pre-wrap break-words">{row.body}</p>}
             <form action={moderate} className="flex gap-3">
               <input type="hidden" name="id" value={row.id} />
               <button

@@ -63,7 +63,7 @@ export async function BusinessReviews({
                 {"★".repeat(row.rating)}
                 {"☆".repeat(5 - row.rating)}
               </p>
-              <p className="whitespace-pre-wrap break-words">{row.body}</p>
+              {row.body && <p className="whitespace-pre-wrap break-words">{row.body}</p>}
             </article>
           ))}
           <div className="flex gap-6 text-sm font-bold">

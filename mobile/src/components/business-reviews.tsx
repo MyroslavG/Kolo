@@ -84,7 +84,7 @@ export function BusinessReviews({
     };
   }, [businessId, userId, limit, refresh, revision]);
   async function save(remove = false) {
-    if (busy || !userId) return;
+    if (busy || !userId || (!remove && !rating)) return;
     setBusy(true);
     setMessage("");
     try {
@@ -98,7 +98,7 @@ export function BusinessReviews({
               .single()
           : await supabase
               .from("business_reviews")
-              .insert({ business_id: businessId, rating, body: body.trim() });
+              .insert({ business_id: businessId, rating, body: body.trim() || null });
       if (result.error) {
         setMessage(result.error.code === "23505" ? t.duplicate : t.error);
         return;
@@ -163,7 +163,7 @@ export function BusinessReviews({
                 {"★".repeat(row.rating)}
                 {"☆".repeat(5 - row.rating)}
               </Text>
-              <Text style={{ color: ink }}>{row.body}</Text>
+              {row.body && <Text style={{ color: ink }}>{row.body}</Text>}
             </View>
           ))}
           {rows.length > limit && button(t.more, () => setLimit((n) => n + 10))}
@@ -174,7 +174,7 @@ export function BusinessReviews({
               <Text style={{ color: ink }}>{t[mine.status]}</Text>
               {mine.status !== "approved" && (
                 <Text style={{ color: ink }}>
-                  {mine.rating}/5 · {mine.body}
+                  {mine.rating}/5{mine.body && ` · ${mine.body}`}
                 </Text>
               )}
               {button(
@@ -236,7 +236,7 @@ export function BusinessReviews({
               {button(
                 t.submit,
                 () => void save(),
-                busy || !rating || !body.trim(),
+                busy || !rating,
               )}
             </>
           )}

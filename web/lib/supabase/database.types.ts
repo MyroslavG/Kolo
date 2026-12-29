@@ -81,7 +81,7 @@ export type Database = {
     Tables: {
       business_reviews: {
         Row: import("../../../shared/business-reviews").BusinessReview & { author_id: string };
-        Insert: { business_id: string; rating: number; body: string };
+        Insert: { business_id: string; rating: number; body?: string | null };
         Update: { status: "approved" | "rejected" };
         Relationships: [{ foreignKeyName: "business_reviews_business_id_fkey"; columns: ["business_id"]; isOneToOne: false; referencedRelation: "businesses"; referencedColumns: ["id"] }];
       };

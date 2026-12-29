@@ -2,7 +2,7 @@ export type BusinessReview = {
   id: string;
   business_id: string;
   rating: number;
-  body: string;
+  body: string | null;
   status: "pending" | "approved" | "rejected";
   created_at: string;
 };
@@ -14,7 +14,7 @@ export const reviewsCopy = {
     empty: "Ще немає опублікованих відгуків.",
     write: "Ваш відгук",
     rating: "Оцінка",
-    body: "Що вам сподобалося або що можна покращити?",
+    body: "Коментар (необов’язково)",
     submit: "Надіслати на перевірку",
     pending: "Ваш відгук на перевірці. Він з’явиться тут після схвалення.",
     rejected: "Відгук не пройшов перевірку.",
@@ -34,7 +34,7 @@ export const reviewsCopy = {
     empty: "There are no published reviews yet.",
     write: "Your review",
     rating: "Rating",
-    body: "What went well or could be better?",
+    body: "Comment (optional)",
     submit: "Send for review",
     pending: "Your review is pending. It will appear here after approval.",
     rejected: "Your review wasn’t approved.",

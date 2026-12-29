@@ -24,7 +24,7 @@ export function ReviewForm({
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
   async function save(remove = false) {
-    if (busy) return;
+    if (busy || (!remove && !rating)) return;
     setBusy(true);
     setMessage("");
     try {
@@ -39,7 +39,7 @@ export function ReviewForm({
               .single()
           : await db
               .from("business_reviews")
-              .insert({ business_id: businessId, rating, body: body.trim() });
+              .insert({ business_id: businessId, rating, body: body.trim() || null });
       if (result.error) {
         setMessage(result.error.code === "23505" ? t.duplicate : t.error);
         return;
@@ -61,7 +61,7 @@ export function ReviewForm({
           <p className="font-semibold">{t[mine.status]}</p>
           {mine.status !== "approved" && (
             <p className="whitespace-pre-wrap break-words">
-              {mine.rating}/5 · {mine.body}
+              {mine.rating}/5{mine.body && ` · ${mine.body}`}
             </p>
           )}
           <button
@@ -110,7 +110,6 @@ export function ReviewForm({
             </div>
           </fieldset>
           <textarea
-            required
             maxLength={reviewLimit}
             value={body}
             onChange={(e) => setBody(e.target.value)}
@@ -120,7 +119,7 @@ export function ReviewForm({
           />
           <p className="text-sm text-muted-foreground">{t.notice}</p>
           <button
-            disabled={busy || !rating || !body.trim()}
+            disabled={busy || !rating}
             className="w-fit rounded-full bg-primary px-5 py-3 font-bold text-primary-foreground disabled:opacity-50"
           >
             {t.submit}
