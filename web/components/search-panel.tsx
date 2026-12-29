@@ -270,6 +270,7 @@ export function SearchPanel({
             <div className="min-h-0">
               <div className="mt-1 grid min-w-0 items-start gap-2 sm:grid-cols-2">
                 <LocationField
+                  locale={locale}
                   inline
                   cities={cities}
                   value={location}

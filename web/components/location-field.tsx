@@ -8,6 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { LocationPermissionHelp } from "./location-permission-help";
+import type { Locale } from "@/lib/i18n";
 import { usePickerPosition } from "./use-picker-position";
 import { createPortal } from "react-dom";
 import { LocateFixed, Loader2, MapPin } from "lucide-react";
@@ -38,6 +40,7 @@ type LocationFieldLabels = {
 };
 
 type LocationFieldProps = {
+  locale: Locale;
   cities: City[];
   value: string;
   onValueChange: (value: string) => void;
@@ -61,6 +64,7 @@ const fieldControlClass =
   "col-start-2 row-start-2 h-6 min-w-0 border-0 bg-transparent p-0 text-sm font-bold leading-6 shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/75";
 
 export function LocationField({
+  locale,
   cities,
   value,
   onValueChange,
@@ -77,6 +81,7 @@ export function LocationField({
   const hasAutoDetected = useRef(false);
   const [hasMounted, setHasMounted] = useState(false);
   const [status, setStatus] = useState("");
+  const [geoError, setGeoError] = useState<"permission" | "unavailable" | "position" | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
   const suggestions = useMemo(
@@ -85,6 +90,7 @@ export function LocationField({
   );
 
   function updateLocation(nextValue: string) {
+    setGeoError(null);
     onValueChange(nextValue);
     onCoordinatesChange?.(undefined);
 
@@ -105,6 +111,7 @@ export function LocationField({
   }
 
   function selectSuggestion(suggestion: (typeof suggestions)[number]) {
+    setGeoError(null);
     onValueChange(suggestion.label);
     onCitySlugChange(suggestion.city.slug);
     onCoordinatesChange?.(suggestion.coordinates);
@@ -119,8 +126,10 @@ export function LocationField({
   usePickerPosition(containerRef, suggestionsRef, hasMounted && isFocused && suggestions.length > 0);
 
   const detectCurrentLocation = useCallback(() => {
+    setGeoError(null);
     if (!navigator.geolocation) {
-      setStatus(labels.unavailable);
+      setStatus("");
+      setGeoError("unavailable");
       return;
     }
 
@@ -145,8 +154,9 @@ export function LocationField({
 
         setIsLocating(false);
       },
-      () => {
-        setStatus(labels.denied);
+      (error) => {
+        setStatus("");
+        setGeoError(error.code === 1 ? "permission" : "position");
         setIsLocating(false);
       },
       {
@@ -250,7 +260,7 @@ export function LocationField({
       className={
         inline
           ? "grid min-w-0 grid-cols-[1.125rem_minmax(0,1fr)_2rem] items-center gap-x-3 rounded-2xl border border-foreground/10 bg-muted/50 px-3 py-2 focus-within:border-[#705282] dark:focus-within:border-[#ffd54d]"
-          : `${fieldShellClass} relative`
+          : `${fieldShellClass} relative ${geoError ? "!h-auto min-h-16" : ""}`
       }
     >
       <MapPin
@@ -328,6 +338,12 @@ export function LocationField({
           {status}
         </span>
       ) : null}
+      {geoError && (
+        <div className="col-span-full mt-2 text-sm">
+          {geoError === "permission" ? <LocationPermissionHelp locale={locale} />
+            : <p role="status">{geoError === "unavailable" ? labels.unavailable : labels.denied}</p>}
+        </div>
+      )}
     </div>
   );
 }
