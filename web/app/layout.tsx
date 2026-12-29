@@ -58,7 +58,6 @@ export default async function RootLayout({
     <html lang={locale} suppressHydrationWarning>
       <body>
         <ThemeProvider>
-          <div aria-hidden="true" className="browser-top-edge" />
           <ClientErrorReporter />
           <Suspense fallback={null}>
             <AnalyticsTracker />
@@ -67,7 +66,9 @@ export default async function RootLayout({
             <div className="flex min-h-screen flex-col">
               <SiteHeader locale={locale} />
               <main className="flex-1">{children}</main>
-              <SiteFooter locale={locale} />
+              <div className="bg-background">
+                <SiteFooter locale={locale} />
+              </div>
             </div>
           </NavigationFeedback>
           <AppStoreInvite locale={locale} />
