@@ -36,7 +36,7 @@ export default async function HomePage() {
 
   return (
     <div className={onest.className}>
-      <section className="relative mt-[calc(0px-var(--header-height))] isolate overflow-hidden bg-[#211529] text-white">
+      <section className="relative mt-[calc(0px-var(--header-height))] isolate overflow-hidden bg-[color:var(--hero-fill,#211529)] text-white">
         <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_50%_95%,#543262,transparent_70%)]" />
         <div className="directory-hero container grid place-items-center pb-[calc(4rem+10dvh)] pt-24 text-center">
           <div className="w-full min-w-0 max-w-4xl">
@@ -52,46 +52,47 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {user ? (
-        <div className="container pt-8 empty:hidden">
-          <HomeRetention userId={user.id} locale={locale} />
-        </div>
-      ) : null}
-
-      {hasOfficialEvent ? (
-        <section className="container py-10 md:py-12">
-          <OfficialKoloEventCard locale={locale} />
-        </section>
-      ) : null}
-
-      <HomeCategories categories={localizedCategories} locale={locale} />
-
-      {featuredContentItems.length > 0 ? (
-        <section className="container pb-12 md:pb-16">
-          <div className="mb-6 flex items-center justify-between gap-3">
-            <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-              {contentLabels.title}
-            </h2>
-            <Link className="flex shrink-0 items-center gap-1 text-sm font-bold hover:underline" href="/feed">
-              {copy[locale].header.feed}
-              <ArrowUpRight aria-hidden className="h-4 w-4" />
-            </Link>
+      <div className="home-content">
+        {user ? (
+          <div className="container pt-8 empty:hidden">
+            <HomeRetention userId={user.id} locale={locale} />
           </div>
-          <BusinessContentCards
-            layout="rail"
-            canViewContacts={canViewContacts}
-            entries={featuredContentItems}
-            labels={contentLabels}
-            locale={locale}
-            nextPath="/"
-            showBusinessName
-          />
-        </section>
-      ) : null}
-      <section className="container pb-12 md:pb-16">
-        <RoboBroCampaignCard locale={locale} placement="home" />
-      </section>
+        ) : null}
 
+        {hasOfficialEvent ? (
+          <section className="container py-10 md:py-12">
+            <OfficialKoloEventCard locale={locale} />
+          </section>
+        ) : null}
+
+        <HomeCategories categories={localizedCategories} locale={locale} />
+
+        {featuredContentItems.length > 0 ? (
+          <section className="container pb-12 md:pb-16">
+            <div className="mb-6 flex items-center justify-between gap-3">
+              <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+                {contentLabels.title}
+              </h2>
+              <Link className="flex shrink-0 items-center gap-1 text-sm font-bold hover:underline" href="/feed">
+                {copy[locale].header.feed}
+                <ArrowUpRight aria-hidden className="h-4 w-4" />
+              </Link>
+            </div>
+            <BusinessContentCards
+              layout="rail"
+              canViewContacts={canViewContacts}
+              entries={featuredContentItems}
+              labels={contentLabels}
+              locale={locale}
+              nextPath="/"
+              showBusinessName
+            />
+          </section>
+        ) : null}
+        <section className="container pb-12 md:pb-16">
+          <RoboBroCampaignCard locale={locale} placement="home" />
+        </section>
+      </div>
     </div>
   );
 }
