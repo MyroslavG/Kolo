@@ -47,7 +47,7 @@ type SearchPageProps = {
 
 export const metadata: Metadata = {
   title: "Search",
-  description: "Search Ukrainian-owned businesses across Canada on Kolo.",
+  description: "Search for Ukrainian-owned businesses and services available in Ukrainian across Canada on Kolo.",
 };
 
 const resultForms = new Intl.PluralRules("uk");

@@ -570,7 +570,7 @@ const copy = {
     hour: "Година",
     home: "Головна",
     homeIntro:
-      "Знаходьте українські бізнеси, сервіси та спеціалістів у Канаді.",
+      "Знаходьте українські бізнеси та послуги українською в Канаді.",
     homeTitle: "Українські бізнеси поруч",
     latestUpdates: "Нові послуги, продукти та події",
     localOnly: "Лише локальні",
@@ -942,7 +942,7 @@ const copy = {
     hour: "Hour",
     home: "Home",
     homeIntro:
-      "Find Ukrainian-owned businesses, services, and specialists in Canada.",
+      "Find Ukrainian-owned businesses and services available in Ukrainian across Canada.",
     homeTitle: "Ukrainian businesses nearby",
     latestUpdates: "New services, products & events",
     localOnly: "Local only",
